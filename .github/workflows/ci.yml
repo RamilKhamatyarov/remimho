@@ -9,6 +9,13 @@ on:
     branches:
       - main
       - develop
+  workflow_dispatch:
+    inputs:
+      run_arm64_parity:
+        description: Run the optional ARM64 determinism evidence job
+        required: true
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,6 +23,102 @@ permissions:
   checks: write
 
 jobs:
+  determinism-arm:
+    name: Determinism parity (ARM64)
+    runs-on: ubuntu-24.04-arm
+    if: github.event_name == 'workflow_dispatch' && inputs.run_arm64_parity
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+
+      - name: Make gradlew executable
+        run: chmod +x ./gradlew
+
+      - name: Collect runtime metadata
+        shell: bash
+        run: |
+          mkdir -p build/determinism/evidence
+          {
+            echo "arch: $(uname -m)"
+            echo "uname: $(uname -a)"
+            echo "runner: ${{ runner.name }} / ${{ runner.os }} / ${{ runner.arch }}"
+            echo "--- /etc/os-release"
+            cat /etc/os-release 2>/dev/null || echo "unavailable"
+            echo "--- lscpu"
+            lscpu 2>/dev/null || echo "unavailable"
+            echo "--- java -XshowSettings:properties -version"
+            java -XshowSettings:properties -version 2>&1 | head -n 60
+          } > build/determinism/evidence/environment.txt
+
+      - name: Verify blocking determinism parity (hash vectors, substrate vectors, tunnel goldens)
+        id: parity
+        run: bash gradlew determinismParity
+
+      - name: Compare 2D traces with the committed x86-64 references (evidence only)
+        id: trace-parity
+        if: always()
+        continue-on-error: true
+        run: bash gradlew determinismParity2d
+
+      - name: Write ARM64 evidence manifest
+        if: always()
+        env:
+          PARITY_OUTCOME: ${{ steps.parity.outcome }}
+          TRACE_PARITY_OUTCOME: ${{ steps.trace-parity.outcome }}
+          COMMIT_SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        shell: bash
+        run: |
+          mkdir -p build/determinism
+          arch="$(uname -m)"
+          if [[ "$arch" == "aarch64" || "$arch" == "arm64" ]]; then
+            arch="aarch64"
+          fi
+          os_release="$(. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-unknown}" || echo unknown)"
+          cpu_model="$(lscpu 2>/dev/null | sed -n 's/^Model name:[[:space:]]*//p' | head -n 1)"
+          jvm="$(java -version 2>&1 | head -n 1)"
+          parity_status="fail"
+          trace_status="fail"
+          [[ "$PARITY_OUTCOME" == "success" ]] && parity_status="pass"
+          [[ "$TRACE_PARITY_OUTCOME" == "success" ]] && trace_status="pass"
+          {
+            printf 'arch=%s\n' "$arch"
+            printf 'osRelease=%s\n' "${os_release:-unknown}"
+            printf 'kernel=%s\n' "$(uname -r)"
+            printf 'cpuModel=%s\n' "${cpu_model:-unavailable}"
+            printf 'cpuCount=%s\n' "$(nproc)"
+            printf 'jvm=%s\n' "${jvm:-unknown}"
+            printf 'runnerId=github-%s-%s-arm64\n' "$RUN_ID" "$RUN_ATTEMPT"
+            printf 'commitSha=%s\n' "$COMMIT_SHA"
+            printf 'determinismParity=%s\n' "$parity_status"
+            printf 'determinismParityChecks=%s\n' 'hashVectors,substrateVectors,tunnelGoldens'
+            printf 'traceParity2d=%s\n' "$trace_status"
+          } > build/determinism/arm64-evidence.properties
+
+      - name: Upload ARM64 audit evidence
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: determinism-arm64
+          path: build/determinism/
+          retention-days: 30
+
   build:
     name: Build & Test on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}

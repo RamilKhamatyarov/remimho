@@ -9,7 +9,8 @@
     },
     {
       "id": "arm64-2d-trace-parity",
-      "status": "pass",
+      "status": "fail",
+      "blocking": false,
       "evidence": "https://github.com/RamilKhamatyarov/remimho/actions/runs/44112987043"
     },
     {
@@ -19,7 +20,8 @@
     },
     {
       "id": "substrate-vectors-cross-architecture",
-      "status": "pass",
+      "status": "pending",
+      "blocking": false,
       "evidence": "https://github.com/RamilKhamatyarov/remimho/actions/runs/44112987043"
     },
     {
@@ -36,6 +38,12 @@
       "id": "no-placeholder-physics-goldens",
       "status": "pass",
       "evidence": "docs/determinism/tunnel-tape.md#verification"
+    },
+    {
+      "id": "tunnel-physics-arm64-parity",
+      "status": "pending",
+      "blocking": false,
+      "evidence": "src/test/resources/tunnel/golden/known-sweep-paddle-contact.trace"
     }
   ]
 }

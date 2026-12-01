@@ -5,13 +5,12 @@ Status: accepted, 2026-11-19. Implements the physics behind the `tunnel-physics`
 
 ## Context
 
-ADR 0018 selected a strict IEEE subset for future tunnel physics and stated that the existing
-Q32.32 facade was scaffolding that had to be either replaced or explicitly retained before physics
-could start. The tape, state hash and golden harness already encode tunnel scalars and coordinates
-as raw Q32.32 longs, and the substrate vectors proved Q32.32 identical on x86-64 and ARM64. This ADR
-therefore explicitly retains Q32.32 for tunnel physics. 2D physics is untouched and keeps versions
-1-3 on their current arithmetic; a future 2D migration would require replay version 4, as ADR 0018
-records.
+ADR 0018 selects Q32.32 for tunnel physics based on the ARM64 audit's observed 2D `spin-decay`
+divergence at step 1238. The tape, state hash and golden harness already encode tunnel scalars and
+coordinates as raw Q32.32 longs. Cross-architecture operation-vector results do not establish
+cross-architecture tunnel reducer parity; the implemented reducer still requires an ARM64 run
+against its committed goldens. 2D physics is untouched and keeps versions 1-3 on their current
+arithmetic; a future 2D migration would require replay version 4, as ADR 0018 records.
 
 The gate in `docs/determinism/gate.md` is opened by this ADR together with the committed goldens:
 the deferred-physics prerequisites were the real reducer and the goldens produced through it.
@@ -84,5 +83,6 @@ stay readable; the facade itself is now the selected substrate, not scaffolding.
 - `TunnelGoldenTest` replays all three committed goldens and runs the constant mutation check.
 - `TunnelGoldenFreshProcessTest` replays each golden in two fresh JVMs and compares with the
   committed trace.
-- `determinismParity` makes `tunnel golden traces` a blocking check alongside the hash and substrate
-  vectors.
+- Local `determinismParity` makes `tunnel golden traces` a blocking check alongside the hash and
+  substrate vectors. ARM64 tunnel parity remains pending; the earlier 2D parity run is not evidence
+  for tunnel reducer parity.

@@ -103,4 +103,29 @@ class PhysicsGateTest {
         assertFalse(report.open)
         assertEquals("status is 'provisional'", report.rows.single().blocker)
     }
+
+    @Test
+    fun `recorded parity divergence is non-blocking when evidence resolves`() {
+        Files.writeString(temporaryDirectory.resolve("decision.md"), "fixed-point selected")
+        val gate = temporaryDirectory.resolve("observation.yaml")
+        Files.writeString(
+            gate,
+            """
+            {
+              "version": 1,
+              "prerequisites": [
+                {"id": "decision", "status": "pass", "evidence": "decision.md"},
+                {"id": "2d-parity", "status": "fail", "blocking": false, "evidence": "decision.md"}
+              ]
+            }
+            """.trimIndent(),
+        )
+
+        val report = PhysicsGate.inspect(gate, temporaryDirectory)
+
+        assertTrue(report.open)
+        assertEquals("fail", report.rows.last().status)
+        assertFalse(report.rows.last().blocking)
+        assertEquals(null, report.rows.last().blocker)
+    }
 }

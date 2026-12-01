@@ -111,20 +111,22 @@ The diff tool is therefore built before the audit report is finished, although t
 it fifth: the audit needs it to name divergence points. Ordering in tasks.md reflects that; the
 gate before physics is unaffected.
 
-### D5. Substrate: strict IEEE subset selected from ARM64 parity evidence
+### D5. Substrate: fixed-point selected after observed ARM64 divergence
 
-Evidence amendment (2026-11-17): ARM64 run 44112987043 passed the blocking vector check and the
-report-only comparison of all 12 2D traces. The successful trace step compares every per-step hash
-and trace length with committed x86-64 references. The manifest writer maps the successful step to
-`traceParity=pass`; its artifact was uploaded. These results make a strict IEEE subset admissible
-and preferred for future tunnel physics: basic `Double` operations only, `StrictMath` or specified
-integer algorithms for non-basic operations, and no `Math.fma`. This is empirical evidence for
-the tested corpus and JVM builds, not a universal proof. [ADR 0018](../../adr/0018-tunnel-numerical-substrate.md) records the decision and its
-remaining runtime-metadata limitation.
+Evidence correction (manifest from ARM64 run 44112987043): `hashVectors=pass` and
+`traceParity=fail`. The run was manually dispatched on `ubuntu-24.04-arm` at commit
+`041acd7f8bd40f4e2b312b4b1857b682df3099dc`; the manifest identifies runner
+`github-44112987043-2-arm64`. Eleven of twelve 2D traces matched. `spin-decay` first diverged at
+step 1238 (x86 hash `ce99aec349087994`, ARM hash `568853b0a5448e64`). The exact ARM runtime is
+OpenJDK 64-Bit Server VM 21.0.13.1+2-LTS on `aarch64`; no physical CPU model was reported. The
+committed audit has the per-recording results and artifact-linked evidence.
 
-The pre-existing Q32.32 facade and vectors remained scaffolding until implementation. They were
-explicitly retained for tunnel physics by [ADR 0019](../../adr/0019-tunnel-physics-mechanics.md),
-which also opens gate 7.1; the strict IEEE subset remains the direction for a future 2D migration.
+Under the stated decision rule, this observed floating-point trace divergence selects Q32.32 for
+tunnel physics. `hashVectors=pass` proves portability of the integer-defined state hasher only; it
+does not prove Q32.32 operation-vector parity, 2D floating-point physics parity, or the tunnel
+reducer's cross-architecture parity. [ADR 0018](../../adr/0018-tunnel-numerical-substrate.md) corrects the
+earlier conclusion. [ADR 0019](../../adr/0019-tunnel-physics-mechanics.md) implements the selected
+Q32.32 substrate; the strict IEEE option is not selected for tunnel physics.
 
 Tunnel arithmetic remains behind a package-local facade. [ADR 0019](../../adr/0019-tunnel-physics-mechanics.md)
 explicitly retains the `TunnelMath` Q32.32 implementation for the tunnel physics. The substrate
@@ -139,17 +141,19 @@ choice remains confined to one package:
 Decision criteria, applied to audit evidence:
 
 1. If basic `Double` operations show any cross-architecture divergence, choose fixed-point.
-2. The tested traces match, so use the strict IEEE subset for the new tunnel. Any future substrate
-   vector or physics-trace divergence requires revisiting the decision; replay versions 1-3 remain
-   unaffected.
+2. The ARM64 corpus diverges at `spin-decay` step 1238, so use fixed-point for the new tunnel.
+   Tunnel ARM64 parity remains pending; operation-vector parity alone is not full physics evidence.
+   Replay versions 1-3 remain unaffected.
 3. [ADR 0018](../../adr/0018-tunnel-numerical-substrate.md) states the 2D migration cost: call sites to change, and that it requires
    replay version 4 with versions 1-3 kept on their current arithmetic.
 
 A source-scan test fails the build if anything under `ru.rkhamatyarov.tunnel` imports
 `kotlin.math`, `java.lang.Math`, `Random`, or reads a clock. Substrate operation vectors (inputs
-and exact expected outputs) are committed and run on both architectures.
+and exact expected outputs) are committed and pass locally on x86-64. The supplied manifest does
+not report their ARM64 result; that evidence remains pending.
 
-*Alternative:* pick fixed-point now. Rejected by the user in favor of deciding on evidence.
+*Alternative:* use a strict IEEE subset. Rejected for tunnel physics because the ARM64 trace
+evidence records a real divergence.
 
 ### D6. Tape: protobuf header plus length-delimited records
 

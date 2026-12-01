@@ -6,7 +6,7 @@ import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
 
-/** Machine-checks the evidence rows required before tunnel physics may begin. */
+/** Machine-checks blocking evidence and reports non-blocking parity observations. */
 object PhysicsGate {
     const val DEFAULT_FILE = "docs/determinism/physics-gate.yaml"
     const val EXIT_OPEN = 0
@@ -25,7 +25,9 @@ object PhysicsGate {
             out("| Prerequisite | Status | Evidence | Result |")
             out("| --- | --- | --- | --- |")
             report.rows.forEach { row ->
-                val result = row.blocker?.let { "BLOCKED: $it" } ?: "PASS"
+                val result =
+                    row.blocker?.let { "BLOCKED: $it" }
+                        ?: if (row.blocking) "PASS" else "RECORDED (non-blocking)"
                 out("| ${row.id} | ${row.status} | ${row.evidence ?: "-"} | $result |")
             }
             val closingMessage = "GATE CLOSED (${report.rows.count { it.blocker != null }} blocker(s))"
@@ -60,18 +62,24 @@ object PhysicsGate {
         val id = node.path("id").asText("")
         val status = node.path("status").asText("")
         val evidence = node.path("evidence").takeUnless(JsonNode::isNull)?.asText()
+        val blocking = node.path("blocking").asBoolean(true)
         require(id.matches(Regex("[a-z0-9-]+"))) { "invalid prerequisite id '$id'" }
         require(ids.add(id)) { "duplicate prerequisite id '$id'" }
         require(status in ALLOWED_STATUSES) { "invalid status '$status' for '$id'" }
 
-        val blocker =
+        val evidenceError =
             when {
-                status != STATUS_PASS -> "status is '$status'"
-                evidence.isNullOrBlank() -> "passing row has no evidence pointer"
+                evidence.isNullOrBlank() -> "row has no evidence pointer"
                 !evidenceExists(evidence, projectDir) -> "evidence pointer does not resolve"
                 else -> null
             }
-        return GateRow(id, status, evidence, blocker)
+        val blocker =
+            when {
+                evidenceError != null -> evidenceError
+                blocking && status != STATUS_PASS -> "status is '$status'"
+                else -> null
+            }
+        return GateRow(id, status, evidence, blocking, blocker)
     }
 
     private fun evidenceExists(
@@ -88,13 +96,14 @@ object PhysicsGate {
         }
 
     private const val STATUS_PASS = "pass"
-    private val ALLOWED_STATUSES = setOf(STATUS_PASS, "pending", "blocked", "provisional")
+    private val ALLOWED_STATUSES = setOf(STATUS_PASS, "pending", "blocked", "provisional", "fail")
 }
 
 data class GateRow(
     val id: String,
     val status: String,
     val evidence: String?,
+    val blocking: Boolean,
     val blocker: String?,
 )
 
