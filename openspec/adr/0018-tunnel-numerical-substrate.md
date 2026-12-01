@@ -1,4 +1,4 @@
-# ADR 0018: Strict IEEE Substrate for Future Tunnel Physics
+# ADR 0018: Fixed-Point Substrate for Tunnel Physics
 
 - Status: Accepted
 - Date: 2026-11-17
@@ -6,29 +6,23 @@
 
 ## Context
 
-The tunnel mode needs reproducible state transitions. The 2D audit's inventory records 20
+The tunnel mode needs reproducible state transitions. The 2D audit inventory records 20
 non-basic math invocations across ten state/physics units: five `sin`, five `cos`, one `atan2`,
-eight `hypot`, and one `StrictMath.pow`. ARM64 CI run 44112987043 passed the hash-vector check and
-the report-only per-step comparison of all 12 2D traces against committed x86-64 references. The
-run was manually dispatched on commit `041acd7f8bd40f4e2b312b4b1857b682df3099dc`; see the
-[audit report](../../docs/determinism/2d-audit.md) and
+eight `hypot`, and one `StrictMath.pow`. ARM64 CI run 44112987043 was manually dispatched on
+commit `041acd7f8bd40f4e2b312b4b1857b682df3099dc`. Its committed artifact manifest reports
+`hashVectors=pass` and `traceParity=fail`. Eleven 2D traces matched; `spin-decay` diverged at step
+1238. See the [audit report](../../docs/determinism/2d-audit.md) and
 [ARM64 job](https://github.com/RamilKhamatyarov/remimho/actions/runs/44112987043/job/134143336027).
 
 ## Decision
 
-Use a strict IEEE subset for future tunnel physics: basic `Double` `+`, `-`, `*`, `/`, and `sqrt`,
-with `StrictMath` or specified integer algorithms for non-basic operations; do not use
-architecture-dependent `Math.fma`. This is preferred over fixed-point because the ARM64 run's
-`determinismParity2d` step succeeded. The workflow's manifest writer maps that successful step to
-`traceParity=pass`; the artifact upload also succeeded. The report's trace comparison exits zero
-only if all steps and lengths match. This is evidence for the tested corpus and JVMs, not a proof
-for arbitrary math operations or hardware. Hash-vector status is separate: it validates the
-integer-defined hasher and Q32.32 operation vectors, not floating-point 2D physics.
-
-The existing Q32.32 scalar/facade and input-only reducer remain pre-physics scaffolding and
-reference vectors; Q32.32 is not the selected future physics substrate. Replace or explicitly
-retain that scaffold during implementation, before any tunnel physics work. Keep gate 7.1 closed
-until the deferred-physics prerequisites are met.
+Use fixed-point Q32.32 for tunnel physics. The observed 2D divergence demonstrates that the
+current floating-point path is not bit-identical across the tested x86-64 and ARM64 environments;
+fixed-point is the lower-risk choice for new deterministic physics. This evidence motivates the
+choice but does not prove full tunnel physics parity. `hashVectors=pass` proves only the
+integer-defined state hasher is portable; it does not attest Q32.32 operation vectors. The tunnel
+reducer must still be run on ARM64 against its committed goldens before cross-architecture tunnel
+parity can be claimed.
 
 `TunnelScalar` stores a signed raw `Long` scaled by 2^32. Its representable range is
 `[-2^31, 2^31 - 2^-32]` world units, with resolution 2^-32 (approximately 2.3283e-10). The tape
@@ -40,20 +34,20 @@ extend it with specified integer algorithms and committed operation vectors befo
 
 ## Scope and Evidence
 
-The scalar, operation facade, x86-64 reference vectors, and input-only reducer scaffolding are
-isolated under `ru.rkhamatyarov.tunnel`. The vectors are arithmetic references, not puck-physics
-goldens. Run 44112987043 uploaded `determinism-arm64`; GitHub reports its blocking vectors,
-2D-trace, manifest, and upload steps succeeded. The exact ARM runtime string and CPU model remain
-to be copied from the artifact; the manifest-derived `traceParity=pass` is supported by the
-successful comparison step and the workflow's status mapping.
+The scalar, arithmetic facade, reducer and committed tunnel physics goldens are isolated under
+`ru.rkhamatyarov.tunnel`. Run 44112987043 uploaded `determinism-arm64`; the manifest identifies
+`aarch64`, runner `github-44112987043-2-arm64`, hash vectors passing, and 2D trace parity failing.
+The artifact reports OpenJDK 64-Bit Server VM 21.0.13.1+2-LTS. It does not report the physical CPU
+model or OS release. Tunnel operation-vector parity is not equivalent to running the tunnel reducer
+and comparing its physics traces on ARM64.
 
 ## Consequences
 
 - Tunnel scalar range and truncation semantics are explicit and tested.
-- The retained Q32.32 scaffold uses `BigInteger` intermediates and costs more than primitive
-  arithmetic; it is not the selected physics substrate.
-- Collision and curve behavior remain unimplemented; this decision alone does not open the physics
-  gate or authorize golden generation.
+- Q32.32 uses `BigInteger` intermediates and costs more than primitive floating-point arithmetic;
+  the explicit range, truncation and overflow behavior improves portability.
+- Tunnel collision and curve behavior are implemented and pinned by committed goldens. The machine
+  gate reports local implementation evidence separately from pending ARM64 tunnel parity.
 - Live rooms, WebSockets, protobuf live state, frontend behavior, and 2D physics are unchanged.
 
 ## 2D Migration and Replay Compatibility
@@ -70,13 +64,13 @@ changes.
 
 ## Revisit Criteria
 
-Before tunnel physics begins, record the exact ARM runtime metadata from the uploaded report and
-implement the selected strict IEEE subset with its own vectors. Any future cross-architecture
-divergence blocks physics work and requires revisiting this decision; it never justifies changing
-replay versions 1-3 or adding placeholder physics goldens.
+Revisit only if real ARM64 tunnel reducer traces diverge from the committed goldens or the fixed-point
+range/precision proves inadequate. Do not infer tunnel parity from hash vectors or the 2D audit.
+This decision does not authorize changing replay versions 1-3 or adding placeholder physics goldens.
 ## Follow-up
 
-[ADR 0019](0019-tunnel-physics-mechanics.md), accepted 2026-11-19, explicitly retains the Q32.32
-substrate for the implemented tunnel physics and opens gate 7.1. The scaffolding wording above
-describes the pre-implementation state; the strict IEEE subset remains the direction for any future
-2D migration, which still requires replay version 4.
+[ADR 0019](0019-tunnel-physics-mechanics.md), accepted 2026-11-19, implements tunnel physics using
+the Q32.32 substrate selected here. The earlier claim that the ARM64 2D traces all matched was an
+artifact interpretation error and is superseded by the manifest and per-recording report. A future
+2D arithmetic migration remains out of scope and would require replay version 4; versions 1-3 keep
+their current arithmetic.
