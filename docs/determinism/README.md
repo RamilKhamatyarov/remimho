@@ -19,16 +19,17 @@ incomparable inputs. Gradle wraps a nonzero child status as a failed task.
 Trace comparisons report shared-prefix agreement separately from length differences;
 the audit requires identical lengths as well as identical hashes.
 
-Hash-vector checks block CI. The ARM64 2D comparison is report-only; the current 12-recording
-corpus passed in [run 44112987043](https://github.com/RamilKhamatyarov/remimho/actions/runs/44112987043).
-Download `determinism-arm64` from CI to inspect its traces and exact runtime metadata.
+Hash-vector checks block CI. In [ARM64 run 44112987043](https://github.com/RamilKhamatyarov/remimho/actions/runs/44112987043),
+the manifest reports `hashVectors=pass` and `traceParity=fail`: 11/12 2D traces matched, with
+`spin-decay` diverging at step 1238. Hash-vector success is not 2D trace parity. See
+[`2d-audit.md`](2d-audit.md) for the per-recording table and runtime metadata.
 
 Reference regeneration is explicit: `./gradlew determinismUpdateReferences`.
 Review any reference changes; do not regenerate them merely to hide a failure.
 The tunnel input tape, Q32.32 vectors, state hash contract, real fixed-step reducer and committed
 physics goldens are available under `ru.rkhamatyarov.tunnel`. Live integration is still absent.
-ARM64 parity passed for the current 2D trace corpus; exact ARM runtime metadata remains to be
-reviewed from its uploaded artifact. [ADR 0018](../../openspec/adr/0018-tunnel-numerical-substrate.md) selects a strict IEEE subset for future tunnel
-physics, and [ADR 0019](../../openspec/adr/0019-tunnel-physics-mechanics.md) retains Q32.32 for the
-implemented tunnel physics and opens gate 7.1; see
+The recorded 2D ARM64 divergence informed the Q32.32 tunnel decision in
+[ADR 0018](../../openspec/adr/0018-tunnel-numerical-substrate.md). [ADR 0019](../../openspec/adr/0019-tunnel-physics-mechanics.md)
+implements that substrate. Local tunnel parity can be run with `determinismParity`; ARM64 tunnel
+parity is still pending and must not be inferred from the 2D report or operation vectors. See
 [`tunnel-tape.md`](tunnel-tape.md) and [`gate.md`](gate.md).
