@@ -6,13 +6,21 @@
         {{ connected ? '● Connected' : '○ Connecting…' }}
       </div>
       <Lobby :room-id="roomId" @join="joinRoom" />
+      <button v-if="tunnelEnabled && !inTunnel" class="btn-tunnel"
+              :disabled="!connected || isRewinding" @click="switchTunnel">
+        <Box :size="17" /> 3D Tunnel
+      </button>
     </header>
 
     <main>
-      <GameCanvas ref="gameCanvas" :timeshift-active="isRewinding" :eraser-mode="eraserMode" @paddle-move="movePaddleIfLive" />
+      <TunnelCanvas v-if="inTunnel" :state="tunnelState" :connected="connected" :side="currentSide"
+                    @target="targetTunnel" @serve="send('TUNNEL_SERVE')" @reset="send('TUNNEL_RESET')"
+                    @replay="send('TUNNEL_REPLAY')" @live="send('TUNNEL_LIVE')" />
+      <GameCanvas v-else ref="gameCanvas" :timeshift-active="isRewinding" :eraser-mode="eraserMode" @paddle-move="movePaddleIfLive" />
     </main>
+    <span v-if="tunnelError" role="status">{{ tunnelErrorLabel }}</span>
 
-    <div class="timeshift-bar" :class="{ rewinding: isRewinding }">
+    <div v-if="!inTunnel" class="timeshift-bar" :class="{ rewinding: isRewinding }">
       <div class="ts-meta">
         <span class="ts-badge" :class="{ rewinding: isRewinding }">
           {{ sliderStatusLabel }}
@@ -48,7 +56,7 @@
       </div>
     </div>
 
-    <footer>
+    <footer v-if="!inTunnel">
       <button v-if="captureEnabledRef" class="btn-capture" :disabled="capturing" title="Capture paddle diagnostics" @click="capture">
         <Bug :size="17" /> {{ capturing ? 'Capturing...' : 'Capture' }}
       </button>
@@ -74,26 +82,30 @@
     </footer>
 
     <WorkshopModal
-      v-if="workshopOpen"
+      v-if="!inTunnel && workshopOpen"
       :room-id="roomId"
       :line-count="gameState?.lines?.length ?? 0"
       :game-lines="gameState?.lines ?? []"
       @close="workshopOpen = false"
     />
-    <CombinationsModal v-if="combinationsOpen" @close="combinationsOpen = false" />
+    <CombinationsModal v-if="!inTunnel && combinationsOpen" @close="combinationsOpen = false" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import GameCanvas from './components/GameCanvas.vue';
+import TunnelCanvas from './components/TunnelCanvas.vue';
 import Lobby from './components/Lobby.vue';
 import WorkshopModal from './components/WorkshopModal.vue';
 import CombinationsModal from './components/CombinationsModal.vue';
-import { Bug, Route } from '@lucide/vue';
-import { captureClientConfig, captureEnabledRef, setSocketRoom, useGameSocket } from './composables/useGameSocket';
+import { Box, Bug, Route } from '@lucide/vue';
+import {
+  captureClientConfig, captureEnabledRef, setSocketRoom, tunnelEnabled, tunnelError, tunnelPending, tunnelState, useGameSocket,
+} from './composables/useGameSocket';
 import { captureDossier } from './diagnostics/captureDossier';
 import { useRoomStore } from './stores/roomStore';
+import type { TunnelTarget } from './tunnel/draw';
 
 const MAX_HISTORY_S = 15;
 const gameCanvas = ref<InstanceType<typeof GameCanvas> | null>(null);
@@ -128,9 +140,25 @@ async function capture() {
 const {
   gameState, connected,
   movePaddle, activateTurbo, togglePause, reset, clearLines,
-  timeshift, resume, commitTimeshift, turboState, currentSide, captureContext,
+  timeshift, resume, commitTimeshift, turboState, currentSide, captureContext, send,
 } = useGameSocket();
 const { roomId, joinRoom: setRoom } = useRoomStore();
+const inTunnel = computed(() => tunnelPending.value || tunnelState.value !== null);
+const tunnelErrorLabel = computed(() => ({
+  ROOM_NOT_IDLE: 'The match has already started. Join a fresh room to switch.',
+  TUNNEL_DISABLED: 'Tunnel mode is disabled.',
+  TUNNEL_REPLAY_UNAVAILABLE: 'This match has no available replay.',
+}[tunnelError.value] ?? tunnelError.value));
+
+function switchTunnel() {
+  if (!window.confirm('Start a new 3D tunnel match in this room?')) return;
+  tunnelError.value = '';
+  if (send('TUNNEL_SWITCH')) tunnelPending.value = true;
+}
+
+function targetTunnel(target: TunnelTarget) {
+  send('TUNNEL_TARGET', { x: target.x.toString(), y: target.y.toString() });
+}
 
 function joinRoom(nextRoomId: string): void {
   combinationsOpen.value = false;
@@ -223,6 +251,7 @@ function movePaddleIfLive(y: number) {
 }
 
 function handleHotkey(e: KeyboardEvent) {
+  if (inTunnel.value) return;
   if (combinationsOpen.value || workshopOpen.value) return;
   const target = e.target as HTMLElement | null;
   const tag = target?.tagName?.toLowerCase();
@@ -316,6 +345,10 @@ body {
 }
 
 header { display: flex; gap: 16px; align-items: center; }
+#app:has(.tunnel, .btn-tunnel) { width: 100%; min-width: 0; max-width: 820px; }
+header:has(.btn-tunnel), .app:has(.tunnel) header { flex-wrap: wrap; justify-content: center; }
+.btn-tunnel { display: inline-flex; gap: 6px; align-items: center; border-color: #4ecca3; }
+.app:has(.tunnel) main { width: 100%; }
 h1 { font-size: 1.5rem; letter-spacing: 2px; }
 
 .status { font-size: 0.85rem; color: #e94560; }

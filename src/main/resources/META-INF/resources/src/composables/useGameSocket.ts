@@ -1,12 +1,18 @@
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 import type { Ref } from 'vue'
 import type { GameState, OneTimerEffect, PaddleSide, RemoteCursor, TurboHudState, TurboSideState } from '../types/game'
 import { GameStateDelta as protoGameStateDelta } from '../proto/game_state'
+import { applyTunnelFrame } from '../proto/tunnel_state'
+import type { TunnelViewState } from '../proto/tunnel_state'
 import { configureGameLoop, enqueueDelta } from './useGameLoop'
 import { captureBuffer } from '../diagnostics/captureBuffer'
 
 export const captureClientConfig = { clientInterpolation: false }
 export const captureEnabledRef = ref(false)
+export const tunnelEnabled = ref(false)
+export const tunnelState = shallowRef<TunnelViewState | null>(null)
+export const tunnelPending = ref(false)
+export const tunnelError = ref('')
 let captureToken: string | null = null
 
 export const gameStateRef: Ref<GameState | null> = ref<GameState | null>(null)
@@ -150,7 +156,11 @@ function onSocketMessage(event: MessageEvent) {
 
 function applyBinaryMessage(data: ArrayBuffer) {
   try {
-    const delta = protoGameStateDelta.decode(new Uint8Array(data))
+    const bytes = new Uint8Array(data)
+    if (bytes[0] === 0) return applyTunnelMessage(bytes)
+    if (tunnelState.value) return
+
+    const delta = protoGameStateDelta.decode(bytes)
     captureBuffer.record('received', delta)
     if (!enqueueDelta(delta)) applyDelta(delta)
   } catch (error) {
@@ -159,55 +169,65 @@ function applyBinaryMessage(data: ArrayBuffer) {
   }
 }
 
+function applyTunnelMessage(bytes: Uint8Array) {
+  tunnelState.value = applyTunnelFrame(bytes, tunnelState.value)
+  tunnelPending.value = false
+  tunnelError.value = ''
+}
+
 function applyJsonMessage(message: string) {
   try {
-    const data = JSON.parse(message) as Record<string, unknown>
-    if (data['type'] === 'CAPTURE_ACCESS') {
-      captureToken = typeof data['token'] === 'string' ? data['token'] : null
-      return
-    }
-    if (isServerError(data)) {
-      combinationResultRef.value = { ok: false, message: String(data['message'] ?? 'Command rejected') }
-      console.warn('[WS] Server error:', data['message'])
-      return
-    }
-    if (data['type'] === 'COMBINATION_ACCEPTED') {
-      combinationResultRef.value = { ok: true, message: 'Combination accepted' }
-      return
-    }
-    if (isTurboState(data)) {
-      turboStateRef.value = toTurboHudState(data)
-      return
-    }
-    if (isCursorMove(data)) {
-      applyCursorMove(data)
-      return
-    }
-    if (isOneTimerFired(data)) {
-      applyOneTimerFired(data)
-      return
-    }
-    if (data['type'] === 'GIVE_AND_GO_COMPLETED' || data['type'] === 'SUPER_GOAL_SCORED') {
-      if (data['side'] !== 'A' && data['side'] !== 'B') return
-      comboMessageRef.value = {
-        text: data['type'] === 'SUPER_GOAL_SCORED' ? 'Tic-Tac-Toe +2' : 'Give-and-Go!',
-        side: data['side'],
-        startedAtMs: performance.now(),
-      }
-      return
-    }
-    applyJsonStateMessage(data)
+    routeJsonMessage(JSON.parse(message) as Record<string, unknown>)
   } catch (error) {
     console.error('[WS] JSON parse error', error)
   }
 }
 
-function isServerError(data: Record<string, unknown>): boolean {
-  return data['type'] === 'ERROR'
+function routeJsonMessage(data: Record<string, unknown>) {
+  switch (data.type) {
+    case 'CAPTURE_ACCESS':
+      captureToken = typeof data.token === 'string' ? data.token : null
+      return
+    case 'ERROR':
+      return applyServerError(data.message)
+    case 'COMBINATION_ACCEPTED':
+      combinationResultRef.value = { ok: true, message: 'Combination accepted' }
+      return
+    case 'TURBO_STATE':
+      if (!Array.isArray(data.states)) return applyJsonStateMessage(data)
+      turboStateRef.value = toTurboHudState(data)
+      return
+    case 'CURSOR_MOVE':
+      return applyCursorMove(data)
+    case 'ONE_TIMER_FIRED':
+      return applyOneTimerFired(data)
+    case 'GIVE_AND_GO_COMPLETED':
+    case 'SUPER_GOAL_SCORED':
+      return applyComboMessage(data)
+    default:
+      return applyJsonStateMessage(data)
+  }
 }
 
-function isCursorMove(data: Record<string, unknown>): boolean {
-  return data['type'] === 'CURSOR_MOVE'
+function applyServerError(value: unknown) {
+  const message = String(value ?? 'Command rejected')
+  if (tunnelPending.value || message.startsWith('TUNNEL_')) {
+    tunnelPending.value = false
+    tunnelError.value = message
+    return
+  }
+  combinationResultRef.value = { ok: false, message }
+  console.warn('[WS] Server error:', value)
+}
+
+function applyComboMessage(data: Record<string, unknown>) {
+  const { side, type } = data
+  if (side !== 'A' && side !== 'B') return
+  comboMessageRef.value = {
+    text: type === 'SUPER_GOAL_SCORED' ? 'Tic-Tac-Toe +2' : 'Give-and-Go!',
+    side,
+    startedAtMs: performance.now(),
+  }
 }
 
 function applyCursorMove(data: Record<string, unknown>) {
@@ -220,10 +240,6 @@ function applyCursorMove(data: Record<string, unknown>) {
     ...remoteCursorsRef.value.filter((cursor) => cursor.playerId !== playerId),
     { playerId, x, y, lastSeenMs: Date.now() },
   ]
-}
-
-function isOneTimerFired(data: Record<string, unknown>): boolean {
-  return data['type'] === 'ONE_TIMER_FIRED'
 }
 
 function applyOneTimerFired(data: Record<string, unknown>) {
@@ -257,10 +273,6 @@ function playOneTimerSound(multiplier: number) {
   } catch {
     // Browser audio policies may reject effects before user interaction.
   }
-}
-
-function isTurboState(data: Record<string, unknown>): boolean {
-  return data['type'] === 'TURBO_STATE' && Array.isArray(data['states'])
 }
 
 function toTurboHudState(data: Record<string, unknown>): TurboHudState {
@@ -324,6 +336,7 @@ function onSocketClose() {
   captureToken = null
   captureBuffer.record('connection', { connected: false })
   connectedRef.value = false
+  tunnelPending.value = false
   remoteCursorsRef.value = []
   comboMessageRef.value = null
   reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS)
@@ -338,7 +351,8 @@ async function loadClientConfig(): Promise<void> {
     const response = await fetch('/api/v1/game/client-config', { headers: { Accept: 'application/json' } })
     if (!response.ok) return
 
-    const config = await response.json() as { clientInterpolation?: boolean; captureEnabled?: boolean }
+    const config = await response.json() as { clientInterpolation?: boolean; captureEnabled?: boolean; tunnelMode?: boolean }
+    tunnelEnabled.value = config.tunnelMode === true
     captureEnabledRef.value = config.captureEnabled === true
     captureBuffer.configure(captureEnabledRef.value)
     captureClientConfig.clientInterpolation = config.clientInterpolation === true
@@ -362,7 +376,11 @@ export function setSocketRoom(roomId: string) {
   initialized = false
   clearReconnectTimer()
   closeSocketWithoutReconnect()
+  connectedRef.value = false
   gameStateRef.value = null
+  tunnelState.value = null
+  tunnelPending.value = false
+  tunnelError.value = ''
   initSocket()
 }
 
@@ -374,7 +392,9 @@ function clearReconnectTimer() {
 
 function closeSocketWithoutReconnect() {
   if (!socket) return
+  socket.onopen = null
   socket.onclose = null
+  socket.onmessage = null
   socket.close()
   socket = null
 }
@@ -393,9 +413,10 @@ export function useGameSocket() {
   initSocket()
 
   function send(type: string, data: Record<string, unknown> = {}) {
+    if ((tunnelState.value || tunnelPending.value) && !type.startsWith('TUNNEL_')) return false
     if (socket?.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({ type, data }))
-      if (type !== 'CURSOR_MOVE') captureBuffer.record('sent-input', { type, data })
+      if (type !== 'CURSOR_MOVE' && !type.startsWith('TUNNEL_')) captureBuffer.record('sent-input', { type, data })
       return true
     }
     return false

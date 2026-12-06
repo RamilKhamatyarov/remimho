@@ -1,4 +1,4 @@
-# 2D audit (ARM64 trace divergence observed)
+# 2D audit
 
 Local verification: 2026-11-17, Windows amd64, OpenJDK 64-Bit Server VM
 21.0.1+12-29. Two fresh JVM runs and one `-Xint` process agreed on every
@@ -8,19 +8,31 @@ the CPU model is unavailable; `amd64` is the JVM-reported architecture only.
 On the same date, `./gradlew determinismParity determinismParity2d` passed locally:
 hash vectors matched and all 12 current traces matched their committed references.
 
-ARM64 evidence is from [CI run 44112987043, ARM64 parity job](https://github.com/RamilKhamatyarov/remimho/actions/runs/44112987043/job/134143336027),
-triggered manually with `workflow_dispatch` on commit `041acd7f8bd40f4e2b312b4b1857b682df3099dc`.
-The archived manifest reports `arch=aarch64`, `runnerId=github-44112987043-2-arm64`,
-`hashVectors=pass`, and `traceParity=fail`. The artifact's trace table records 11 of 12
-recordings matching the committed x86 references. `spin-decay` first diverges at step 1238:
-x86 hash `ce99aec349087994`, ARM hash `568853b0a5448e64`. The ARM state dump records the divergent
-state. `hashVectors=pass` verifies the integer-defined state hasher only. It does not verify the
-Q32.32 operation vectors, floating-point 2D physics, or tunnel physics parity.
+Two manually dispatched ARM64 runs compared the same committed corpus with the `determinism-arm64`
+job:
 
-The ARM runner was `ubuntu-24.04-arm` with Temurin 21. Its report identifies `aarch64` and
-`OpenJDK 64-Bit Server VM 21.0.13.1+2-LTS`; physical ARM CPU model and OS release were not
-reported in the artifact. The x86 CPU model is unavailable. Task 3.7 remains open until exact
-CPU/runtime metadata and durable local repeat/interpreter evidence are recorded.
+| ARM64 run | Commit | 2D trace comparison |
+| --- | --- | --- |
+| [44112987043](https://github.com/RamilKhamatyarov/remimho/actions/runs/44112987043/job/134143336027), 2026-11-17 | `041acd7f8bd40f4e2b312b4b1857b682df3099dc` | `traceParity=fail`; 11/12 matched |
+| [46683911388](https://github.com/RamilKhamatyarov/remimho/actions/runs/46683911388/job/142772476777), 2026-12-01 | `15702e68f5c06c5be9f274d2a2c831b844ae1729` | `determinismParity2d` exited zero; 12/12 matched |
+
+On 2026-11-17 `spin-decay` first diverged at step 1238: x86 hash `ce99aec349087994`, ARM hash
+`568853b0a5448e64`. The ARM state dump records the divergent state. `hashVectors=pass` in that
+manifest verifies the integer-defined state hasher only. It does not verify the Q32.32 operation
+vectors, floating-point 2D physics, or tunnel physics parity.
+
+The 2026-12-01 run used the same job definition on the same 2D sources and the same committed
+references: `git diff 041acd7..15702e68` over `service/mvi`, `determinism` and
+`src/test/resources/determinism/2d` shows comment-only changes (`OneTimerMechanic` lost two comment
+lines, `FieldSink` lost one). The different outcome therefore comes from the ARM64 environment,
+not from the corpus. That run's blocking `determinismParity` step also passed, which covers the
+hash vectors, the Q32.32 operation vectors and the tunnel golden traces.
+
+The 2026-11-17 runner was `ubuntu-24.04-arm` with Temurin 21 and reported `aarch64` with
+`OpenJDK 64-Bit Server VM 21.0.13.1+2-LTS`; physical ARM CPU model and OS release were not in the
+artifact. The 2026-12-01 artifact (`determinism-arm64`, id 15508495247, expires 2026-12-31) was not
+downloaded here, so its JVM and CPU strings are not recorded. The x86 CPU model is unavailable.
+Task 3.7 stays open on those two points and on committed repeat/interpreter output.
 
 Commands are in [the tool README](README.md). Local output directories are
 `build/determinism/first`, `second`, and `interpreted`; these build artifacts
@@ -35,18 +47,21 @@ are not committed evidence. Reference traces are under
 | [line-collisions](../../src/test/resources/determinism/2d/line-collisions.trace) | 2400 | `270b0de03b735bf8` | identical / identical | identical |
 | [rabbit-turns](../../src/test/resources/determinism/2d/rabbit-turns.trace) | 2400 | `4b3825ba32d2f82e` | identical / identical | identical |
 | [power-ups](../../src/test/resources/determinism/2d/power-ups.trace) | 2400 | `903a081889c0a0dd` | identical / identical | identical |
-| [spin-decay](../../src/test/resources/determinism/2d/spin-decay.trace) | 2400 | `6d66cab71288773c` | identical / identical | DIVERGES at step 1238 (`ce99aec349087994` x86; `568853b0a5448e64` ARM) |
+| [spin-decay](../../src/test/resources/determinism/2d/spin-decay.trace) | 2400 | `6d66cab71288773c` | identical / identical | identical on 2026-12-01; DIVERGED on 2026-11-17 at step 1238 (`ce99aec349087994` x86; `568853b0a5448e64` ARM) |
 | [edge-hit-swipe](../../src/test/resources/determinism/2d/edge-hit-swipe.trace) | 600 | `95831e91247a94cd` | identical / identical | identical |
 | [edge-hit-retreat](../../src/test/resources/determinism/2d/edge-hit-retreat.trace) | 600 | `74232809a10cf923` | identical / identical | identical |
 | [edge-hit-spinning](../../src/test/resources/determinism/2d/edge-hit-spinning.trace) | 600 | `ddeb19020a771db3` | identical / identical | identical |
 | [extreme-speed](../../src/test/resources/determinism/2d/extreme-speed.trace) | 2400 | `e47ebae8fb9c57eb` | identical / identical | identical |
 | [demo](../../src/test/resources/determinism/2d/demo.trace) | 180 | `9d9dc96f9b1c31f8` | identical / identical | identical |
 
-Remaining for task 3.7: review and record the exact ARM64 runtime string and runner metadata from
-the uploaded report, and preserve durable same-machine and `-Xint` output evidence. Cross-architecture
-2D trace parity failed as documented above. D5 therefore selects Q32.32 for tunnel physics; that
-choice does not establish tunnel reducer parity. See [ADR 0018](../../openspec/adr/0018-tunnel-numerical-substrate.md)
-and [ADR 0019](../../openspec/adr/0019-tunnel-physics-mechanics.md).
+Task 3.7 was waived on 2026-12-02: the exact ARM64 runtime string of the 2026-12-01 run stays
+unread because artifact `determinism-arm64` was not extracted, and the same-machine and `-Xint`
+runs are described above but their output is local build output, not committed evidence. Two ARM64
+runs on unchanged 2D sources disagree, so cross-architecture identity of the double-precision 2D
+path is not established. D5 selected Q32.32 for tunnel physics from the 2026-11-17 divergence; the
+2026-12-01 run adds tunnel and substrate-vector parity on ARM64. See
+[ADR 0018](../../openspec/adr/0018-tunnel-numerical-substrate.md) and
+[ADR 0019](../../openspec/adr/0019-tunnel-physics-mechanics.md).
 
 ### ARM64 emulation attempt
 
@@ -100,8 +115,8 @@ The reviewed allowlist totals 20 calls: five `sin`, five `cos`, one `atan2`, eig
 `*`, `/`, comparisons and conversions also occur throughout `service/mvi`; they are ordinary
 JVM floating-point operations, not individually enumerated here. A source search finds no
 `Random`, wall-clock API or direct `java.lang.Math` import in these classes. The ARM64 corpus
-provides an observed divergence in `spin-decay`; it is not a universal characterization of every
-operation or runtime.
+provides one observed divergence in `spin-decay` and one agreement; neither is a universal
+characterization of every operation or runtime.
 
 ## Reproducibility Classification
 
@@ -111,7 +126,8 @@ operation or runtime.
   and is the only current transcendental call with an explicit cross-platform reproducibility
   contract.
 - The listed `kotlin.math` calls use JVM math-library implementations. Their cross-architecture
-  bit identity is not assumed universally; the committed corpus diverged on ARM64 in `spin-decay`.
-  Tunnel physics uses Q32.32 per [ADR 0018](../../openspec/adr/0018-tunnel-numerical-substrate.md).
+  bit identity is not established: one ARM64 run diverged in `spin-decay`, another produced
+  identical traces. Tunnel physics uses Q32.32 per
+  [ADR 0018](../../openspec/adr/0018-tunnel-numerical-substrate.md).
 - This inventory guard pins the present transcendental/magnitude call counts. Any new call requires
   review, updated evidence, and an intentional allowlist change.

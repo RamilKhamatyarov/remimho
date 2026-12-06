@@ -14,15 +14,20 @@ commit `041acd7f8bd40f4e2b312b4b1857b682df3099dc`. Its committed artifact manife
 1238. See the [audit report](../../docs/determinism/2d-audit.md) and
 [ARM64 job](https://github.com/RamilKhamatyarov/remimho/actions/runs/44112987043/job/134143336027).
 
+A later dispatch, [run 46683911388](https://github.com/RamilKhamatyarov/remimho/actions/runs/46683911388)
+(2026-12-01, commit `15702e68`), matched all twelve 2D traces and passed the blocking checks on the
+same 2D sources and references. The two runs disagree, so the floating-point 2D path has no
+demonstrated cross-architecture guarantee.
+
 ## Decision
 
-Use fixed-point Q32.32 for tunnel physics. The observed 2D divergence demonstrates that the
-current floating-point path is not bit-identical across the tested x86-64 and ARM64 environments;
-fixed-point is the lower-risk choice for new deterministic physics. This evidence motivates the
-choice but does not prove full tunnel physics parity. `hashVectors=pass` proves only the
-integer-defined state hasher is portable; it does not attest Q32.32 operation vectors. The tunnel
-reducer must still be run on ARM64 against its committed goldens before cross-architecture tunnel
-parity can be claimed.
+Use fixed-point Q32.32 for tunnel physics. The 2026-11-17 divergence demonstrates that the current
+floating-point path is not bit-identical across the tested x86-64 and ARM64 environments;
+fixed-point is the lower-risk choice for new deterministic physics. A single agreeing run
+(2026-12-01) does not overturn that observation and does not by itself prove stability.
+`hashVectors=pass` proves only the integer-defined state hasher is portable; it does not attest
+Q32.32 operation vectors. ARM64 parity of the tunnel reducer is established separately by run
+46683911388, where the blocking step including the committed golden traces passed.
 
 `TunnelScalar` stores a signed raw `Long` scaled by 2^32. Its representable range is
 `[-2^31, 2^31 - 2^-32]` world units, with resolution 2^-32 (approximately 2.3283e-10). The tape
@@ -38,8 +43,10 @@ The scalar, arithmetic facade, reducer and committed tunnel physics goldens are 
 `ru.rkhamatyarov.tunnel`. Run 44112987043 uploaded `determinism-arm64`; the manifest identifies
 `aarch64`, runner `github-44112987043-2-arm64`, hash vectors passing, and 2D trace parity failing.
 The artifact reports OpenJDK 64-Bit Server VM 21.0.13.1+2-LTS. It does not report the physical CPU
-model or OS release. Tunnel operation-vector parity is not equivalent to running the tunnel reducer
-and comparing its physics traces on ARM64.
+model or OS release. Run 46683911388 uploaded the same artifact name with the blocking parity step
+and the 2D trace step passing; its JVM and CPU strings were not read from the artifact. Tunnel
+operation-vector parity is not equivalent to running the tunnel reducer and comparing its physics
+traces on ARM64; run 46683911388 ran both.
 
 ## Consequences
 
@@ -47,7 +54,8 @@ and comparing its physics traces on ARM64.
 - Q32.32 uses `BigInteger` intermediates and costs more than primitive floating-point arithmetic;
   the explicit range, truncation and overflow behavior improves portability.
 - Tunnel collision and curve behavior are implemented and pinned by committed goldens. The machine
-  gate reports local implementation evidence separately from pending ARM64 tunnel parity.
+  gate reports local implementation evidence separately from the ARM64 rows, which now pass but
+  rest on one dispatched run.
 - Live rooms, WebSockets, protobuf live state, frontend behavior, and 2D physics are unchanged.
 
 ## 2D Migration and Replay Compatibility
@@ -71,6 +79,7 @@ This decision does not authorize changing replay versions 1-3 or adding placehol
 
 [ADR 0019](0019-tunnel-physics-mechanics.md), accepted 2026-11-19, implements tunnel physics using
 the Q32.32 substrate selected here. The earlier claim that the ARM64 2D traces all matched was an
-artifact interpretation error and is superseded by the manifest and per-recording report. A future
-2D arithmetic migration remains out of scope and would require replay version 4; versions 1-3 keep
-their current arithmetic.
+artifact interpretation error: run 44112987043 reports `traceParity=fail`. Run 46683911388 reports
+the opposite on unchanged sources, so neither result alone describes the whole corpus; both are in
+the audit report. A future 2D arithmetic migration remains out of scope and would require replay
+version 4; versions 1-3 keep their current arithmetic.
