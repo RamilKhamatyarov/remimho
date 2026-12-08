@@ -4,7 +4,7 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     kotlin("jvm") version "2.4.21"
-    kotlin("plugin.allopen") version "2.4.21"
+    kotlin("plugin.allopen") version "2.5.0"
     kotlin("plugin.serialization") version "2.5.0"
     id("io.quarkus") version "4.0.1"
     id("com.google.protobuf") version "0.10.1"
