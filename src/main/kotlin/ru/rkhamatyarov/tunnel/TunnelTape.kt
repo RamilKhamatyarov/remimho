@@ -64,6 +64,12 @@ class TunnelTapeWriter(
         if (lastMarkedStep != step) appendMark(step)
     }
 
+    @Synchronized
+    fun flush() {
+        check(!closed) { "tape writer is closed" }
+        stream.flush()
+    }
+
     private fun appendMark(step: Long) {
         TapeRecord.newBuilder()
             .setKind(TapeRecord.Kind.MARK)
@@ -195,7 +201,7 @@ fun TunnelTape.replayTunnel(
     )
 }
 
-private fun TapeRecord.toTunnelInput(): TunnelInput =
+internal fun TapeRecord.toTunnelInput(): TunnelInput =
     when (kind) {
         TapeRecord.Kind.PADDLE_TARGET ->
             TunnelInput.PaddleTarget(

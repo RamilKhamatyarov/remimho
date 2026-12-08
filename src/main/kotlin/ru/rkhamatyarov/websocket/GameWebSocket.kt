@@ -15,8 +15,13 @@ import jakarta.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onSubscription
 import kotlinx.coroutines.launch
 import org.jboss.logging.Logger
 import ru.rkhamatyarov.api.v1.payload.CombinationRequest
@@ -33,9 +38,12 @@ import ru.rkhamatyarov.service.mvi.GameIntent
 import ru.rkhamatyarov.service.mvi.MviLine
 import ru.rkhamatyarov.service.mvi.MviPoint
 import ru.rkhamatyarov.service.mvi.PaddleSide
+import ru.rkhamatyarov.service.tunnel.TunnelMatch
+import ru.rkhamatyarov.service.tunnel.replayLiveTunnel
 import ru.rkhamatyarov.service.turbo.TurboHudState
 import ru.rkhamatyarov.service.turbo.TurboSnapshot
 import ru.rkhamatyarov.telemetry.CaptureAccess
+import ru.rkhamatyarov.tunnel.TunnelSide
 import tools.jackson.databind.ObjectMapper
 import tools.jackson.module.kotlin.readValue
 import java.net.URLDecoder
@@ -67,6 +75,8 @@ class GameWebSocket {
     private val collectorJobs = ConcurrentHashMap<String, kotlinx.coroutines.Job>()
     private val turboCollectorJobs = ConcurrentHashMap<String, kotlinx.coroutines.Job>()
     private val ephemeralCollectorJobs = ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+    private val tunnelCollectorJobs = ConcurrentHashMap<String, kotlinx.coroutines.Job>()
+    private val tunnelPlayback = ConcurrentHashMap<String, MutableStateFlow<ByteArray?>>()
     private val lastFullStateByRoom = ConcurrentHashMap<String, GameStateDelta>()
     private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -76,12 +86,20 @@ class GameWebSocket {
     private val pauseAnchorNsByRoom = ConcurrentHashMap<String, Long>()
     private val connectionDrawingLines = ConcurrentHashMap<String, MviLine>()
     private var tickTimerId: Long? = null
+    private var tunnelTimerId: Long? = null
 
     @Suppress("UNUSED_PARAMETER")
     fun onStart(
         @Observes event: StartupEvent,
     ) {
         tickTimerId = vertx.setPeriodic(16L) { tick() }
+        if (roomRegistry.tunnelEnabled) {
+            tunnelTimerId =
+                vertx.setPeriodic(8L) {
+                    val now = System.nanoTime()
+                    roomRegistry.activeRooms().forEach { it.wakeTunnel(now) }
+                }
+        }
     }
 
     @Suppress("UNUSED_PARAMETER")
@@ -90,9 +108,14 @@ class GameWebSocket {
     ) {
         tickTimerId?.let { vertx.cancelTimer(it) }
         tickTimerId = null
+        tunnelTimerId?.let { vertx.cancelTimer(it) }
+        tunnelTimerId = null
+        applicationScope.cancel()
         captureAccess.clear()
     }
 
+    // Quarkus invokes these callbacks reflectively, so the IDE sees no Kotlin call site for them.
+    @Suppress("unused")
     @OnOpen
     fun onOpen(connection: WebSocketConnection) {
         val roomId = roomId(connection)
@@ -102,6 +125,8 @@ class GameWebSocket {
         connectionRooms[connection.id()] = roomId
         connectionSides[connection.id()] = side
         sessions[connection.id()] = connection
+        if (roomRegistry.tunnelEnabled) launchTunnelCollector(connection, room)
+        if (room.tunnel.value != null) return
         captureAccess.issue(connection.id(), roomId)?.let { token ->
             connection.sendText(mapper.writeValueAsString(mapOf("type" to "CAPTURE_ACCESS", "token" to token)))
                 .subscribe().with({}, { captureAccess.revoke(connection.id()) })
@@ -117,6 +142,7 @@ class GameWebSocket {
         )
     }
 
+    @Suppress("unused")
     @OnClose
     fun onClose(connection: WebSocketConnection) {
         captureAccess.revoke(connection.id())
@@ -124,14 +150,66 @@ class GameWebSocket {
         connectionRooms.remove(connection.id())?.let { roomId ->
             connectionSides.remove(connection.id())?.let { roomRegistry.get(roomId).unregisterHumanSide(it) }
         }
-        collectorJobs.remove(connection.id())?.cancel()
-        turboCollectorJobs.remove(connection.id())?.cancel()
-        ephemeralCollectorJobs.remove(connection.id())?.cancel()
+        stopTwoDCollectors(connection.id())
+        tunnelCollectorJobs.remove(connection.id())?.cancel()
+        tunnelPlayback.remove(connection.id())
         timeshiftSessions.remove(connection.id())
         timeshiftDrafts.remove(connection.id())
         timeshiftTurboDrafts.remove(connection.id())
         connectionDrawingLines.remove(connection.id())
         log.info("Client disconnected: ${connection.id()} (remaining: ${sessions.size})")
+    }
+
+    private fun launchTunnelCollector(
+        connection: WebSocketConnection,
+        room: GameRoom,
+    ) {
+        val id = connection.id()
+        val playback = MutableStateFlow<ByteArray?>(null)
+        tunnelPlayback[id] = playback
+        tunnelCollectorJobs[id] =
+            applicationScope.launch(Dispatchers.IO) {
+                val match = room.tunnel.filterNotNull().first()
+                stopTwoDCollectors(id)
+                captureAccess.revoke(id)
+                playback.collectLatest { tape ->
+                    if (tape == null) streamLiveTunnel(connection, match) else streamTunnelReplay(connection, tape)
+                }
+            }
+    }
+
+    private fun stopTwoDCollectors(connectionId: String) {
+        collectorJobs.remove(connectionId)?.cancel()
+        turboCollectorJobs.remove(connectionId)?.cancel()
+        ephemeralCollectorJobs.remove(connectionId)?.cancel()
+    }
+
+    private suspend fun streamLiveTunnel(
+        connection: WebSocketConnection,
+        match: TunnelMatch,
+    ) {
+        var lastStep = -1L
+        match.frames.onSubscription {
+            val snapshot = match.state
+            lastStep = snapshot.step
+            connection.sendBinaryAndAwait(TunnelFrames.snapshot(snapshot))
+        }.collect { state ->
+            if (state.step > lastStep) {
+                connection.sendBinaryAndAwait(TunnelFrames.delta(state))
+                lastStep = state.step
+            }
+        }
+    }
+
+    private suspend fun streamTunnelReplay(
+        connection: WebSocketConnection,
+        tape: ByteArray,
+    ) {
+        for (state in replayLiveTunnel(tape)) {
+            val frame = if (state.step == 0L) TunnelFrames.snapshot(state, replay = true) else TunnelFrames.delta(state)
+            connection.sendBinaryAndAwait(frame)
+            delay(state.rules.stepDurationNs.nanoseconds)
+        }
     }
 
     private fun launchEphemeralCollector(
@@ -221,6 +299,7 @@ class GameWebSocket {
 
     private fun historyFor(roomId: String): StateHistory = roomRegistry.get(roomId).history
 
+    @Suppress("unused")
     @OnTextMessage
     fun onMessage(
         message: String,
@@ -246,6 +325,10 @@ class GameWebSocket {
             cmd["type"]?.toString()?.uppercase()
                 ?: return sendError(connection, "Missing 'type'")
         val data = cmd["data"]?.let { it as? Map<*, *> } ?: cmd
+        if (type.startsWith("TUNNEL_") || roomRegistry.get(roomId(connection)).tunnel.value != null) {
+            handleTunnelCommand(type, data, connection)
+            return
+        }
 
         when (type) {
             "MOVE_PADDLE" -> {
@@ -317,6 +400,49 @@ class GameWebSocket {
                 sendError(connection, "Unknown command: $type")
             }
         }
+    }
+
+    private fun handleTunnelCommand(
+        type: String,
+        data: Map<*, *>,
+        connection: WebSocketConnection,
+    ) {
+        val room = roomRegistry.get(roomId(connection))
+        if (type == "TUNNEL_SWITCH") {
+            room.switchToTunnel()?.let { sendError(connection, it.name) }
+            return
+        }
+        val match = room.tunnel.value ?: return sendError(connection, "TUNNEL_NOT_ACTIVE")
+        val playback = tunnelPlayback[connection.id()] ?: return
+        if (type == "TUNNEL_LIVE") {
+            playback.value = null
+            return
+        }
+        if (playback.value != null) return
+        when (type) {
+            "TUNNEL_TARGET" -> {
+                applyTunnelTarget(match, data, connection)
+            }
+            "TUNNEL_SERVE" -> match.requestServe()
+            "TUNNEL_RESET" -> match.requestReset()
+            "TUNNEL_REPLAY" -> {
+                val tape = match.tapeBytes() ?: return sendError(connection, "TUNNEL_REPLAY_UNAVAILABLE")
+                playback.value = tape
+            }
+        }
+    }
+
+    private fun applyTunnelTarget(
+        match: TunnelMatch,
+        data: Map<*, *>,
+        connection: WebSocketConnection,
+    ) {
+        val x = (data["x"] as? String)?.toLongOrNull()
+        val y = (data["y"] as? String)?.toLongOrNull()
+        if (x == null || y == null) return sendError(connection, "TUNNEL_INVALID_TARGET")
+
+        val side = if (connectionSide(connection) == PaddleSide.A) TunnelSide.A else TunnelSide.B
+        match.target(side, x, y)
     }
 
     private fun handleMovePaddle(
@@ -583,8 +709,7 @@ class GameWebSocket {
             data["endOffset"]?.toString()?.toDoubleOrNull()
                 ?: StateHistory.MAX_RETENTION_SECONDS.toDouble()
         if (startOffset < 0.0 ||
-            endOffset < startOffset ||
-            endOffset > StateHistory.MAX_RETENTION_SECONDS
+            endOffset !in startOffset..StateHistory.MAX_RETENTION_SECONDS.toDouble()
         ) {
             sendError(
                 connection,
@@ -712,6 +837,7 @@ class GameWebSocket {
         val rooms = roomRegistry.activeRooms()
         if (rooms.isEmpty()) return
         rooms.forEach { room ->
+            if (room.tunnel.value != null) return@forEach
             val elapsedNs = (room.reliableState.value.elapsedSeconds * 1_000_000_000L).toLong()
             room.dispatch(GameIntent.Reliable(GameAction.Tick(0.016, elapsedNs)))
             tickRoom(room)

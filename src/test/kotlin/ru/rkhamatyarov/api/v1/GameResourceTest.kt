@@ -30,6 +30,11 @@ class GameResourceTest {
     lateinit var roomRegistry: RoomRegistry
 
     @Test
+    fun `tunnel mode is enabled by default`() {
+        RestAssured.get("/api/v1/game/client-config").then().body("tunnelMode", equalTo(true))
+    }
+
+    @Test
     fun `test invalid endpoint returns 404`() {
         RestAssured
             .given()

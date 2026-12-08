@@ -5,13 +5,13 @@
     {
       "id": "arm64-hash-vectors",
       "status": "pass",
-      "evidence": "https://github.com/RamilKhamatyarov/remimho/actions/runs/44112987043"
+      "evidence": "https://github.com/RamilKhamatyarov/remimho/actions/runs/46683911388"
     },
     {
       "id": "arm64-2d-trace-parity",
-      "status": "fail",
+      "status": "pass",
       "blocking": false,
-      "evidence": "https://github.com/RamilKhamatyarov/remimho/actions/runs/44112987043"
+      "evidence": "https://github.com/RamilKhamatyarov/remimho/actions/runs/46683911388"
     },
     {
       "id": "numerical-substrate-decision",
@@ -20,9 +20,9 @@
     },
     {
       "id": "substrate-vectors-cross-architecture",
-      "status": "pending",
+      "status": "pass",
       "blocking": false,
-      "evidence": "https://github.com/RamilKhamatyarov/remimho/actions/runs/44112987043"
+      "evidence": "https://github.com/RamilKhamatyarov/remimho/actions/runs/46683911388"
     },
     {
       "id": "real-tunnel-reducer",
@@ -41,9 +41,9 @@
     },
     {
       "id": "tunnel-physics-arm64-parity",
-      "status": "pending",
+      "status": "pass",
       "blocking": false,
-      "evidence": "src/test/resources/tunnel/golden/known-sweep-paddle-contact.trace"
+      "evidence": "https://github.com/RamilKhamatyarov/remimho/actions/runs/46683911388"
     }
   ]
 }

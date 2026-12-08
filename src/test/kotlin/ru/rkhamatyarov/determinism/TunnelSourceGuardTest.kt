@@ -9,8 +9,9 @@ import kotlin.test.assertTrue
 class TunnelSourceGuardTest {
     @Test
     fun `tunnel production sources avoid platform math randomness and clocks`() {
-        val root = Path.of(System.getProperty("user.dir"), SOURCE_DIRECTORY)
-        assertEquals(emptyList(), TunnelSourceGuard.scan(root))
+        val source = Path.of(System.getProperty("user.dir"), "src/main/kotlin/ru/rkhamatyarov")
+        val violations = listOf("tunnel", "service/tunnel").flatMap { TunnelSourceGuard.scan(source.resolve(it)) }
+        assertEquals(emptyList(), violations)
     }
 
     @Test
@@ -72,9 +73,5 @@ class TunnelSourceGuardTest {
                     pattern.findAll(source).map { match -> "$name: forbidden $label '${match.value}'" }.toList()
                 }
             }
-    }
-
-    private companion object {
-        const val SOURCE_DIRECTORY = "src/main/kotlin/ru/rkhamatyarov/tunnel"
     }
 }
