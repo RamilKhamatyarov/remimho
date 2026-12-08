@@ -19,17 +19,19 @@ incomparable inputs. Gradle wraps a nonzero child status as a failed task.
 Trace comparisons report shared-prefix agreement separately from length differences;
 the audit requires identical lengths as well as identical hashes.
 
-Hash-vector checks block CI. In [ARM64 run 44112987043](https://github.com/RamilKhamatyarov/remimho/actions/runs/44112987043),
-the manifest reports `hashVectors=pass` and `traceParity=fail`: 11/12 2D traces matched, with
-`spin-decay` diverging at step 1238. Hash-vector success is not 2D trace parity. See
-[`2d-audit.md`](2d-audit.md) for the per-recording table and runtime metadata.
+State hash vectors, Q32.32 operation vectors and tunnel golden traces block CI. The manually
+dispatched [ARM64 run 46683911388](https://github.com/RamilKhamatyarov/remimho/actions/runs/46683911388)
+passed all three and matched all 12 committed 2D traces. The earlier
+[run 44112987043](https://github.com/RamilKhamatyarov/remimho/actions/runs/44112987043) reported
+`traceParity=fail` on the same sources, with `spin-decay` diverging at step 1238. See
+[`2d-audit.md`](2d-audit.md) for both runs and the per-recording table.
 
 Reference regeneration is explicit: `./gradlew determinismUpdateReferences`.
 Review any reference changes; do not regenerate them merely to hide a failure.
 The tunnel input tape, Q32.32 vectors, state hash contract, real fixed-step reducer and committed
 physics goldens are available under `ru.rkhamatyarov.tunnel`. Live integration is still absent.
-The recorded 2D ARM64 divergence informed the Q32.32 tunnel decision in
-[ADR 0018](../../openspec/adr/0018-tunnel-numerical-substrate.md). [ADR 0019](../../openspec/adr/0019-tunnel-physics-mechanics.md)
-implements that substrate. Local tunnel parity can be run with `determinismParity`; ARM64 tunnel
-parity is still pending and must not be inferred from the 2D report or operation vectors. See
-[`tunnel-tape.md`](tunnel-tape.md) and [`gate.md`](gate.md).
+The 2026-11-17 ARM64 divergence informed the Q32.32 tunnel decision in
+[ADR 0018](../../openspec/adr/0018-tunnel-numerical-substrate.md); the 2026-12-01 ARM64 run
+confirmed the tunnel goldens and substrate vectors there. See
+[ADR 0019](../../openspec/adr/0019-tunnel-physics-mechanics.md), [`tunnel-tape.md`](tunnel-tape.md)
+and [`gate.md`](gate.md).

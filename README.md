@@ -52,6 +52,9 @@ Run the packaged JVM app without native compilation:
 java -jar .\build\quarkus-app\quarkus-run.jar
 ```
 
+3D Tunnel is on by default: join a fresh room and select **3D Tunnel** before starting 2D play. To hide
+it, start the JVM app with `"-Dremimho.tunnel.enabled=false"` before `-jar`.
+
 ### Native Build Configuration
 #### 1. Required Software
 

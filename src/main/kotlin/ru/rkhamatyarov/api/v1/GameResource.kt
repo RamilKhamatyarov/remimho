@@ -77,6 +77,7 @@ class GameResource {
                     "clientInterpolation" to clientInterpolationEnabled,
                     "roomsEnabled" to roomsEnabled,
                     "captureEnabled" to captureEnabled,
+                    "tunnelMode" to roomRegistry.tunnelEnabled,
                 ),
             ).build()
 
