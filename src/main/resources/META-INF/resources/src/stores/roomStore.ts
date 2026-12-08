@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue';
 
-const currentRoomId = ref(roomFromPath());
+const currentRoomId = ref(roomFromLocation());
 
 export function useRoomStore() {
   const roomId = computed(() => currentRoomId.value);
@@ -8,12 +8,16 @@ export function useRoomStore() {
   function joinRoom(nextRoomId: string): void {
     const normalized = nextRoomId.trim() || 'default';
     currentRoomId.value = normalized;
-    window.history.replaceState({}, '', `/${encodeURIComponent(normalized)}`);
+    const url = new URL(window.location.href);
+    url.pathname = '/';
+    url.searchParams.set('roomId', normalized);
+    window.history.replaceState({}, '', url);
   }
 
   return { roomId, joinRoom };
 }
 
-function roomFromPath(): string {
-  return window.location.pathname.split('/').filter(Boolean)[0] ?? 'default';
+function roomFromLocation(): string {
+  const url = new URL(window.location.href);
+  return url.searchParams.get('roomId') ?? url.pathname.split('/').filter(Boolean)[0] ?? 'default';
 }

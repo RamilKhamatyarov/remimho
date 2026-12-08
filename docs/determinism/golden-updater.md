@@ -54,8 +54,8 @@ Every row must have an evidence pointer that resolves to a repository file or HT
 rows must have status `pass`; non-blocking rows record results that inform decisions or await future
 cross-architecture validation without reopening the implementation gate. The command exits nonzero
 for any blocking row that is pending, failed, blocked, provisional, or lacks resolving evidence.
-The 2D ARM64 divergence is recorded as non-blocking because D5 uses it to select Q32.32. Tunnel
-ARM64 parity remains pending and is reported separately from local parity. The gate is open since
-the real reducer and committed goldens landed ([ADR 0019](../../openspec/adr/0019-tunnel-physics-mechanics.md)).
+The ARM64 rows stay non-blocking: one ARM64 run diverged in 2D, a later run matched the 2D traces
+and passed the tunnel goldens. The gate is open since the real reducer and committed goldens landed
+([ADR 0019](../../openspec/adr/0019-tunnel-physics-mechanics.md)).
 
 ADR evidence belongs in `openspec/adr/`; keep the decision record with the referencing change.

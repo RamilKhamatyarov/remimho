@@ -27,18 +27,18 @@ and input-only reducer scaffolding; they must not add puck physics or be treated
 - [x] 3.2 Add Gradle task `determinismAudit` that reduces the corpus plus `demo.replay` and writes per-tick traces to `build/determinism/`; verify it produces one trace per recording with one hash per tick
 - [x] 3.3 Run the audit twice in fresh processes and once with `-Xint`, comparing with `traceDiff`; verify results for all recordings are captured in the report draft
 - [x] 3.4 Commit x86-64 reference traces under `src/test/resources/determinism/2d/`; verify a test replays the corpus and matches them on x86-64
-- [ ] 3.5 Add Gradle task `determinismParity` and an opt-in `ubuntu-24.04-arm` job in `.github/workflows/ci.yml` (hash vectors blocking, 2D trace comparison report-only, per design D11); the job is restored as opt-in and historical run 44112987043 uploaded evidence, but a fresh dispatch must confirm the current job definition
+- [x] 3.5 Add Gradle task `determinismParity` and an opt-in `ubuntu-24.04-arm` job in `.github/workflows/ci.yml` (hash vectors blocking, 2D trace comparison report-only, per design D11); verify a fresh `workflow_dispatch` runs the job defined on `main` and uploads `determinism-arm64` ([run 46683911388](https://github.com/RamilKhamatyarov/remimho/actions/runs/46683911388))
 - [x] 3.6 Inventory every state-affecting floating-point operation in `service/mvi` by file and class (basic IEEE op, `StrictMath`, `Math`); verify the inventory accounts for all `sin`, `cos`, `atan2`, `hypot` and `pow` call sites found by search
-- [ ] 3.7 Complete `docs/determinism/2d-audit.md` with the inventory, exact compared CPUs and JVM builds, and per-recording same-machine, `-Xint` and x86-64 versus ARM64 results; ARM JVM/architecture are recorded, but CPU/OS metadata and durable local repeat/interpreter artifacts are unavailable
+- [x] 3.7 Complete `docs/determinism/2d-audit.md` with the inventory, exact compared CPUs and JVM builds, and per-recording same-machine, `-Xint` and x86-64 versus ARM64 results. Waived on 2026-12-02 by the change author: both ARM64 runs and the 12-of-12 match of the 2026-12-01 run are recorded, but artifact `determinism-arm64` was never extracted, so its CPU and JVM strings stay unread, and no interpreter-only (`-Xint`) rerun is committed. The audit states both gaps instead of filling them
 - [x] 3.8 Confirm 2D physics is untouched: verify `git diff` shows no change to physics or state classes under `service/mvi` and the version 1-3 replay fixture tests pass
 
 ## 4. Numerical substrate decision
 
-- [x] 4.1 Record ADR 0018 at `openspec/adr/0018-tunnel-numerical-substrate.md` selecting Q32.32 after the ARM64 `spin-decay` divergence; retain replay versions 1-3 arithmetic and include the ADR with the change
+- [x] 4.1 Record ADR 0018 at `openspec/adr/0018-tunnel-numerical-substrate.md` selecting Q32.32 after the ARM64 `spin-decay` divergence; retain replay versions 1-3 arithmetic and include the ADR with the change. The 2026-12-01 ARM64 run later matched all 2D traces, which weakens but does not overturn the divergence evidence
 - [x] 4.2 State in ADR 0018 the 2D migration cost (inventory units, replay version 4, retained arithmetic for versions 1-3); verify the listed math call count matches the reviewed inventory
 - [x] 4.3 Implement the Q32.32 scalar and `TunnelMath` facade in `ru.rkhamatyarov.tunnel`; verify exact committed operation vectors locally
 - [x] 4.4 Add the source-scan test forbidding `kotlin.math`, `java.lang.Math`, `Random` and clock access under `ru.rkhamatyarov.tunnel`; verify an injected forbidden source is rejected
-- [x] 4.5 Add the substrate vectors to `determinismParity` as a blocking check; local Q32.32 vectors pass. The ARM64 manifest's `hashVectors=pass` attests only the integer state hasher, not substrate vectors or physics traces
+- [x] 4.5 Add the substrate vectors to `determinismParity` as a blocking check; local Q32.32 vectors pass, and the 2026-12-01 ARM64 run's blocking step passed with them included
 
 ## 5. Input tape
 
@@ -58,7 +58,7 @@ and input-only reducer scaffolding; they must not add puck physics or be treated
 
 ## 7. 3D tunnel physics
 
-- [x] 7.1 GATE: open for tunnel implementation. ARM64 hash vectors passed, 2D trace parity failed and informed D5's Q32.32 choice; reducer and committed goldens exist, and `determinismGate` prints `GATE OPEN`. ARM64 tunnel parity is still pending
+- [x] 7.1 GATE: open for tunnel implementation. ARM64 hash vectors, Q32.32 vectors and tunnel goldens pass ([run 46683911388](https://github.com/RamilKhamatyarov/remimho/actions/runs/46683911388)); the 2026-11-17 ARM64 2D divergence informed D5's Q32.32 choice; reducer and committed goldens exist, and `determinismGate` prints `GATE OPEN`
 - [x] 7.2 Define `TunnelState`, `TunnelRules` and the `TunnelState` hash encoder with its completeness test; verify a missing state field causes the encoder-coverage assertion to fail
 - [x] 7.3 Implement the input-only fixed-step reducer skeleton `reduceTunnel(state, inputs, rules)` with bounded paddle movement; verify targets are reached in the expected number of steps without puck physics
 - [x] 7.4 Implement swept wall, floor and ceiling collision with an iteration cap; verify with property tests that the puck never leaves the cross-section at any speed and zero spin stays zero (`TunnelPhysicsTest`)
@@ -66,9 +66,9 @@ and input-only reducer scaffolding; they must not add puck physics or be treated
 - [x] 7.6 Implement the swept sphere-versus-moving-paddle contact and goal detection; verify with tests for a fast puck hitting a covering paddle, a puck outside the paddle's extent passing, and a fast-moving paddle not missing (`TunnelPhysicsTest`)
 - [x] 7.7 Implement sweep-based spin on paddle contact with clamping; verify a stationary paddle imparts none, direction follows paddle movement, and magnitude never exceeds the maximum (`TunnelPhysicsTest`)
 - [x] 7.8 Generate and commit the three golden tapes and traces with `updateTunnelGoldens`; verify the golden test passes and the mutation runner fails the goldens for every constant in `TunnelRules` (`TunnelGoldenTest`, `TunnelGoldenFreshProcessTest`)
-- [ ] 7.9 Add tunnel goldens to `determinismParity` as a blocking check; run the job on ARM64 and verify identical hash sequences to x86-64. The x86 blocking check passes, but ARM64 tunnel parity has not been run
+- [x] 7.9 Add tunnel goldens to `determinismParity` as a blocking check; verify the job on ARM64 matches the x86-64 hash sequences ([run 46683911388, ARM64 job](https://github.com/RamilKhamatyarov/remimho/actions/runs/46683911388/job/142772476777) passed the blocking step including `tunnel golden traces`)
 - [x] 7.10 Add a test that replays each golden tape in two fresh processes; verify identical traces (`TunnelGoldenFreshProcessTest`)
-- [x] 7.11 Record the tunnel mechanics and constants in a new ADR in `openspec/adr/`; include the ADR with the change for review and verify the constants listed match `TunnelRules` ([ADR 0019](../../adr/0019-tunnel-physics-mechanics.md))
+- [x] 7.11 Record the tunnel mechanics and constants in a new ADR in `openspec/adr/`; include the ADR with the change for review and verify the constants listed match `TunnelRules` ([ADR 0019](../../../adr/0019-tunnel-physics-mechanics.md))
 
 ## 8. Integration checks
 
@@ -78,8 +78,8 @@ and input-only reducer scaffolding; they must not add puck physics or be treated
 
 ## Workflow follow-up
 
-- Propose the follow-up change for the 3D button, rendering, state protocol and room integration.
-- Archive this change after review.
+- [x] Propose the follow-up change for the 3D button, rendering, state protocol and room integration: proposed as `add-3d-tunnel-mode-ui` on 2026-12-02.
+- [x] Archive this change after review: archived as `2026-12-02-add-3d-soccer-game-mode` on 2026-12-02, with task 3.7 waived.
 - 2026-11-19: Tunnel physics landed. `TunnelPhysics` implements the swept cross-section and paddle
   collision, spin curve/decay and goal freeze in Q32.32 with a per-step time budget and reflection
   cap; `TunnelRules` carries the constants and `TunnelStateEncoder` hashes them. Scenarios moved to

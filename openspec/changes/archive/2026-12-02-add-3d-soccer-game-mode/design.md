@@ -113,22 +113,26 @@ gate before physics is unaffected.
 
 ### D5. Substrate: fixed-point selected after observed ARM64 divergence
 
-Evidence correction (manifest from ARM64 run 44112987043): `hashVectors=pass` and
-`traceParity=fail`. The run was manually dispatched on `ubuntu-24.04-arm` at commit
-`041acd7f8bd40f4e2b312b4b1857b682df3099dc`; the manifest identifies runner
-`github-44112987043-2-arm64`. Eleven of twelve 2D traces matched. `spin-decay` first diverged at
-step 1238 (x86 hash `ce99aec349087994`, ARM hash `568853b0a5448e64`). The exact ARM runtime is
-OpenJDK 64-Bit Server VM 21.0.13.1+2-LTS on `aarch64`; no physical CPU model was reported. The
-committed audit has the per-recording results and artifact-linked evidence.
+Evidence from ARM64 run 44112987043: `hashVectors=pass` and `traceParity=fail`. That run was
+manually dispatched on `ubuntu-24.04-arm` at commit `041acd7f8bd40f4e2b312b4b1857b682df3099dc`; the
+manifest identifies runner `github-44112987043-2-arm64`. Eleven of twelve 2D traces matched.
+`spin-decay` first diverged at step 1238 (x86 hash `ce99aec349087994`, ARM hash
+`568853b0a5448e64`). The ARM runtime was OpenJDK 64-Bit Server VM 21.0.13.1+2-LTS on `aarch64`;
+no physical CPU model was reported.
 
-Under the stated decision rule, this observed floating-point trace divergence selects Q32.32 for
-tunnel physics. `hashVectors=pass` proves portability of the integer-defined state hasher only; it
-does not prove Q32.32 operation-vector parity, 2D floating-point physics parity, or the tunnel
-reducer's cross-architecture parity. [ADR 0018](../../adr/0018-tunnel-numerical-substrate.md) corrects the
-earlier conclusion. [ADR 0019](../../adr/0019-tunnel-physics-mechanics.md) implements the selected
-Q32.32 substrate; the strict IEEE option is not selected for tunnel physics.
+A later dispatch, run 46683911388 (2026-12-01, commit `15702e68`), matched all twelve 2D traces and
+passed the blocking checks on the same 2D sources and references; their diff since `041acd7` is
+comment-only. One ARM64 run diverged and one agreed, so the double-precision 2D path has no
+demonstrated cross-architecture guarantee in either direction.
 
-Tunnel arithmetic remains behind a package-local facade. [ADR 0019](../../adr/0019-tunnel-physics-mechanics.md)
+Under the stated decision rule (any observed cross-architecture divergence in basic `Double`
+operations selects fixed-point), the 2026-11-17 divergence selects Q32.32 for tunnel physics. The
+2026-12-01 run adds ARM64 evidence for Q32.32 operation vectors and the tunnel goldens.
+[ADR 0018](../../../adr/0018-tunnel-numerical-substrate.md) records the decision.
+[ADR 0019](../../../adr/0019-tunnel-physics-mechanics.md) implements the selected Q32.32 substrate;
+the strict IEEE option is not selected for tunnel physics.
+
+Tunnel arithmetic remains behind a package-local facade. [ADR 0019](../../../adr/0019-tunnel-physics-mechanics.md)
 explicitly retains the `TunnelMath` Q32.32 implementation for the tunnel physics. The substrate
 choice remains confined to one package:
 
@@ -141,19 +145,20 @@ choice remains confined to one package:
 Decision criteria, applied to audit evidence:
 
 1. If basic `Double` operations show any cross-architecture divergence, choose fixed-point.
-2. The ARM64 corpus diverges at `spin-decay` step 1238, so use fixed-point for the new tunnel.
-   Tunnel ARM64 parity remains pending; operation-vector parity alone is not full physics evidence.
-   Replay versions 1-3 remain unaffected.
-3. [ADR 0018](../../adr/0018-tunnel-numerical-substrate.md) states the 2D migration cost: call sites to change, and that it requires
+2. The 2026-11-17 ARM64 corpus diverged at `spin-decay` step 1238; the 2026-12-01 run matched the
+   same corpus. The decision rule reads the divergence, so the new tunnel uses fixed-point, and the
+   tunnel's own ARM64 parity is shown by its goldens rather than inferred from 2D. Replay versions
+   1-3 remain unaffected.
+3. [ADR 0018](../../../adr/0018-tunnel-numerical-substrate.md) states the 2D migration cost: call sites to change, and that it requires
    replay version 4 with versions 1-3 kept on their current arithmetic.
 
 A source-scan test fails the build if anything under `ru.rkhamatyarov.tunnel` imports
 `kotlin.math`, `java.lang.Math`, `Random`, or reads a clock. Substrate operation vectors (inputs
-and exact expected outputs) are committed and pass locally on x86-64. The supplied manifest does
-not report their ARM64 result; that evidence remains pending.
+and exact expected outputs) are committed and pass locally on x86-64 and in the 2026-12-01 ARM64 run.
 
 *Alternative:* use a strict IEEE subset. Rejected for tunnel physics because the ARM64 trace
-evidence records a real divergence.
+evidence records a real 2D divergence in the floating-point path, and one agreeing run does not
+establish a guarantee.
 
 ### D6. Tape: protobuf header plus length-delimited records
 
@@ -215,7 +220,7 @@ as part of step 7 and frozen from then on.
 
 `docs/determinism/gate.md` is a checklist of the verification criteria for steps 1-6, each with
 a link to its evidence (report, CI run, test name). The gate was ticked on 2026-11-19 once the real
-reducer and its goldens existed; see [gate.md](../../../docs/determinism/gate.md).
+reducer and its goldens existed; see [gate.md](../../../../docs/determinism/gate.md).
 
 ### D11. ARM64 parity in CI
 
@@ -228,12 +233,12 @@ of blocking every pull request; hash vectors, substrate vectors and tunnel golde
 ## Risks / Trade-offs
 
 - **The audit finds 2D diverges across architectures** → Expected possibility; it is reported with
-  first divergent tick and operation, 2D stays as is, and the migration cost goes into [ADR 0018](../../adr/0018-tunnel-numerical-substrate.md).
+  first divergent tick and operation, 2D stays as is, and the migration cost goes into [ADR 0018](../../../adr/0018-tunnel-numerical-substrate.md).
 - **The audit finds nothing, but divergence exists on untested hardware or JVMs** → The report
   states exactly which CPUs, OS and JVM builds were compared and claims nothing beyond them.
 - **GitHub ARM runners are free only for public repositories** → If the repository is private the
   job costs minutes; fallback is a manual run with the trace committed, noted in the report.
-- **Fixed-point overflow or precision loss, if chosen** → Range analysis in [ADR 0018](../../adr/0018-tunnel-numerical-substrate.md), checked
+- **Fixed-point overflow or precision loss, if chosen** → Range analysis in [ADR 0018](../../../adr/0018-tunnel-numerical-substrate.md), checked
   arithmetic in tests, and tunnel dimensions bounded in the tape header validation.
 - **Encoder forgets a new state field, so hashes miss a divergence** → Completeness test in D2.
 - **Golden traces get regenerated casually to make a test pass** → Separate task, version bump

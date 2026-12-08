@@ -6,11 +6,13 @@ Status: accepted, 2026-11-19. Implements the physics behind the `tunnel-physics`
 ## Context
 
 ADR 0018 selects Q32.32 for tunnel physics based on the ARM64 audit's observed 2D `spin-decay`
-divergence at step 1238. The tape, state hash and golden harness already encode tunnel scalars and
-coordinates as raw Q32.32 longs. Cross-architecture operation-vector results do not establish
-cross-architecture tunnel reducer parity; the implemented reducer still requires an ARM64 run
-against its committed goldens. 2D physics is untouched and keeps versions 1-3 on their current
-arithmetic; a future 2D migration would require replay version 4, as ADR 0018 records.
+divergence at step 1238; a later ARM64 run matched the same 2D corpus, which leaves that
+observation as the stated reason without proving stability. The tape, state hash and golden
+harness encode tunnel scalars and coordinates as raw Q32.32 longs. ARM64 parity of the reducer was
+checked by [run 46683911388](https://github.com/RamilKhamatyarov/remimho/actions/runs/46683911388),
+whose blocking step includes the committed golden traces. 2D physics is untouched and keeps
+versions 1-3 on their current arithmetic; a future 2D migration would require replay version 4, as
+ADR 0018 records.
 
 The gate in `docs/determinism/gate.md` is opened by this ADR together with the committed goldens:
 the deferred-physics prerequisites were the real reducer and the goldens produced through it.

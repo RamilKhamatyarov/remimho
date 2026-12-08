@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.eclipse.microprofile.config.inject.ConfigProperty
 import org.jboss.logging.Logger
 import ru.rkhamatyarov.config.ComboSettings
 import ru.rkhamatyarov.service.mvi.Combo
@@ -26,6 +28,8 @@ import ru.rkhamatyarov.service.mvi.MviDomainEvents
 import ru.rkhamatyarov.service.mvi.MviGameState
 import ru.rkhamatyarov.service.mvi.PaddleSide
 import ru.rkhamatyarov.service.mvi.reduce
+import ru.rkhamatyarov.service.tunnel.LiveTunnelTape
+import ru.rkhamatyarov.service.tunnel.TunnelMatch
 import ru.rkhamatyarov.service.turbo.TurboBoostStrategy
 import ru.rkhamatyarov.service.turbo.TurboHistory
 import ru.rkhamatyarov.service.turbo.TurboHudState
@@ -36,7 +40,12 @@ import ru.rkhamatyarov.telemetry.MonitoredMailbox
 import ru.rkhamatyarov.telemetry.MonitoredReducer
 import ru.rkhamatyarov.telemetry.PaddleDiagnostics
 import ru.rkhamatyarov.telemetry.RoomCapture
+import ru.rkhamatyarov.tunnel.TunnelSide
 import java.util.concurrent.ConcurrentHashMap
+
+enum class MatchMode { TWO_D, TUNNEL }
+
+internal enum class TunnelSwitchError { TUNNEL_DISABLED, ROOM_NOT_IDLE }
 
 class GameRoom(
     val id: String,
@@ -52,6 +61,8 @@ class GameRoom(
     combo: Combo = Combo(),
     val captureRecorder: RoomCapture = DisabledCapture,
     private val paddleDiagnostics: (String, MviGameState, MviGameState, GameAction) -> Unit = PaddleDiagnostics::record,
+    private val tunnelEnabled: Boolean = false,
+    initialMode: MatchMode = MatchMode.TWO_D,
 ) {
     private val log = Logger.getLogger(GameRoom::class.java)
     private var diagnosticsFailed = false
@@ -71,6 +82,16 @@ class GameRoom(
     private val replayLog = ArrayDeque<GameIntent.Reliable>(replayLogCapacity)
     private val humanSideCounts = mutableMapOf<PaddleSide, Int>()
     private val humanSideLock = Any()
+    private val matchLock = Any()
+    private var idle = tunnelEnabled && initialMode == MatchMode.TWO_D
+    private var closed = false
+    private val mutableTunnel =
+        MutableStateFlow(if (initialMode == MatchMode.TUNNEL) newTunnelMatch() else null)
+    private val tunnelWakeups = if (tunnelEnabled) Channel<Long>(Channel.CONFLATED) else null
+    private var lastWakeNs: Long? = null
+    internal val tunnel = mutableTunnel.asStateFlow()
+    val mode: MatchMode
+        get() = if (tunnel.value == null) MatchMode.TWO_D else MatchMode.TUNNEL
 
     val turboHistory = TurboHistory()
     val reliableState: StateFlow<MviGameState> = mutableReliableState.asStateFlow()
@@ -81,21 +102,68 @@ class GameRoom(
         get() = mailbox.depth
 
     init {
+        require(initialMode != MatchMode.TUNNEL || tunnelEnabled) { "TUNNEL_DISABLED" }
+        tunnelWakeups?.let { wakeups ->
+            scope.launch {
+                for (elapsed in wakeups) tunnel.value?.advance(elapsed)
+            }
+        }
         scope.launch {
             while (true) {
                 val intent = mailbox.receive() ?: break
-                apply(intent)
+                synchronized(matchLock) {
+                    if (!closed && mode == MatchMode.TWO_D) {
+                        if (!idle) apply(intent)
+                    }
+                }
             }
         }
     }
 
     fun dispatch(intent: GameIntent): Boolean =
         when (intent) {
-            is GameIntent.Reliable -> mailbox.trySend(intent)
+            is GameIntent.Reliable -> dispatchReliable(intent)
             is GameIntent.Ephemeral -> emitEphemeral(intent.event)
         }
 
-    fun emitEphemeral(event: EphemeralEvent): Boolean = mutableEphemeralEvents.tryEmit(event)
+    private fun dispatchReliable(intent: GameIntent.Reliable): Boolean =
+        synchronized(matchLock) {
+            if (closed || mode == MatchMode.TUNNEL || idle && intent.action is GameAction.Tick) {
+                return@synchronized false
+            }
+            mailbox.trySend(intent).also { accepted ->
+                if (accepted && intent.action !is GameAction.Tick) idle = false
+            }
+        }
+
+    internal fun wakeTunnel(now: Long) {
+        if (mode != MatchMode.TUNNEL) return
+        val previous = lastWakeNs
+        lastWakeNs = now
+        if (previous != null) tunnelWakeups?.trySend((now - previous).coerceAtLeast(0L))
+    }
+
+    fun emitEphemeral(event: EphemeralEvent): Boolean = mode == MatchMode.TWO_D && mutableEphemeralEvents.tryEmit(event)
+
+    internal fun switchToTunnel(): TunnelSwitchError? =
+        synchronized(matchLock) {
+            when {
+                !tunnelEnabled -> TunnelSwitchError.TUNNEL_DISABLED
+                closed || !idle || mode != MatchMode.TWO_D -> TunnelSwitchError.ROOM_NOT_IDLE
+                else -> {
+                    idle = false
+                    lastWakeNs = null
+                    mutableTunnel.value = newTunnelMatch(switchedFromTwoD = true)
+                    null
+                }
+            }
+        }
+
+    private fun newTunnelMatch(switchedFromTwoD: Boolean = false) =
+        TunnelMatch(
+            isHuman = { isHumanControlled(if (it == TunnelSide.A) PaddleSide.A else PaddleSide.B) },
+            tape = LiveTunnelTape(switchedFromTwoD = switchedFromTwoD),
+        )
 
     fun registerHumanSide(side: PaddleSide) =
         synchronized(humanSideLock) {
@@ -123,7 +191,12 @@ class GameRoom(
     fun restoreTurbo(snapshot: TurboSnapshot) = turboBoostStrategy.restore(snapshot)
 
     fun shutdown() {
+        synchronized(matchLock) {
+            closed = true
+            tunnel.value?.close()
+        }
         mailbox.close()
+        tunnelWakeups?.close()
         scope.cancel()
     }
 
@@ -273,28 +346,39 @@ class RoomRegistry
     ) {
         constructor() : this(MonitoredReducer())
 
-        @org.eclipse.microprofile.config.inject.ConfigProperty(
+        @ConfigProperty(
             name = "remimho.rooms.replay-log-capacity",
             defaultValue = "54000",
         )
         var replayLogCapacity: Int = GameRoom.DEFAULT_REPLAY_LOG_CAPACITY
 
-        @org.eclipse.microprofile.config.inject.ConfigProperty(name = "remimho.capture.enabled", defaultValue = "true")
+        @ConfigProperty(name = "remimho.capture.enabled", defaultValue = "true")
         var captureEnabled: Boolean = true
+
+        @ConfigProperty(name = "remimho.tunnel.enabled", defaultValue = "true")
+        var tunnelEnabled: Boolean = true
 
         private val rooms = ConcurrentHashMap<String, GameRoom>()
 
-        fun get(roomId: String): GameRoom =
-            rooms.computeIfAbsent(roomId.ifBlank { DEFAULT_ROOM_ID }) { id ->
-                GameRoom(
-                    id = id,
-                    mailbox = MonitoredMailbox(),
-                    reducer = monitoredReducer.wrap(::reduce),
-                    replayLogCapacity = replayLogCapacity,
-                    combo = comboSettings.snapshot(),
-                    captureRecorder = if (captureEnabled) CaptureRecorder() else DisabledCapture,
-                )
-            }
+        fun get(
+            roomId: String,
+            mode: MatchMode = MatchMode.TWO_D,
+        ): GameRoom = rooms.computeIfAbsent(roomId.ifBlank { DEFAULT_ROOM_ID }) { createRoom(it, mode) }
+
+        private fun createRoom(
+            id: String,
+            mode: MatchMode,
+        ): GameRoom =
+            GameRoom(
+                id = id,
+                mailbox = MonitoredMailbox(),
+                reducer = monitoredReducer.wrap(::reduce),
+                replayLogCapacity = replayLogCapacity,
+                combo = comboSettings.snapshot(),
+                captureRecorder = if (captureEnabled) CaptureRecorder() else DisabledCapture,
+                tunnelEnabled = tunnelEnabled,
+                initialMode = mode,
+            )
 
         fun activeRooms(): Collection<GameRoom> = rooms.values
 

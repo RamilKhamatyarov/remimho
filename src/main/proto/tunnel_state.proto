@@ -1,0 +1,34 @@
+syntax = "proto3";
+
+package ru.rkhamatyarov.proto;
+
+option java_multiple_files = true;
+
+message TunnelStateDelta {
+  uint64 step = 1;
+  int64 puck_x = 2;
+  int64 puck_y = 3;
+  int64 puck_z = 4;
+  int64 paddle_ax = 5;
+  int64 paddle_ay = 6;
+  int64 paddle_bx = 7;
+  int64 paddle_by = 8;
+  int64 vx = 9;
+  int64 vy = 10;
+  int64 vz = 11;
+  int64 spin_x = 12;
+  int64 spin_y = 13;
+  uint32 score_a = 14;
+  uint32 score_b = 15;
+  bool ready_to_serve = 16;
+}
+
+message TunnelSnapshot {
+  TunnelStateDelta motion = 1;
+  int64 width = 2;
+  int64 height = 3;
+  int64 depth = 4;
+  int64 paddle_half_width = 5;
+  int64 paddle_half_height = 6;
+  int64 puck_radius = 7;
+}
