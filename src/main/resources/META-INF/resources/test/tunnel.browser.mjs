@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 // Run against the default JVM build: remimho.tunnel.enabled is true unless the server overrides it.
 const playwright = await import(process.env.PLAYWRIGHT_MODULE ?? 'playwright')
@@ -20,6 +21,8 @@ try {
   await flagOff.waitForFunction(hash => document.querySelector('canvas').toDataURL() !== hash,
     twoDHash.data)
   await flagOff.close()
+
+  await verifySwitchRecovery()
 
   for (const viewport of [{ width: 1200, height: 900 }, { width: 390, height: 760 }]) {
     const page = await browser.newPage({ viewport })
@@ -68,6 +71,87 @@ try {
   }
 } finally {
   await browser.close()
+}
+
+async function verifySwitchRecovery() {
+  const page = await browser.newPage()
+  const commands = []
+  let connections = 0
+  let releaseSnapshot
+  const snapshot = Promise.withResolvers()
+  await page.routeWebSocket('**/game?*', route => {
+    const server = route.connectToServer()
+    connections++
+    const buffered = []
+    let released = false
+    route.onMessage(message => {
+      commands.push(JSON.parse(String(message)))
+      server.send(message)
+    })
+    server.onMessage(message => {
+      if (!released && Buffer.isBuffer(message) && message[0] === 0) {
+        buffered.push(message)
+        snapshot.resolve()
+      } else {
+        route.send(message)
+      }
+    })
+    releaseSnapshot = () => {
+      released = true
+      for (const frame of buffered) route.send(frame)
+    }
+  })
+
+  await page.goto(`${base}/?roomId=browser-recovery-${runId}`)
+  const modeButton = page.getByRole('button', { name: '3D Tunnel', exact: true })
+  await page.locator('.status.connected').waitFor()
+  const board = page.locator('canvas')
+  await board.hover({ position: { x: 200, y: 20 } })
+  await page.locator('footer').getByText(/^(?:[1-9]\d* – \d+|\d+ – [1-9]\d*)$/).waitFor()
+  const roomUrl = page.url()
+  page.once('dialog', dialog => dialog.accept())
+  await modeButton.click()
+
+  await page.getByRole('status').filter({ hasText: 'The 2D match has already started.' }).waitFor()
+  assert.equal(await modeButton.isEnabled(), true)
+  assert.equal(await page.locator('canvas[aria-label="Tunnel arena"]').count(), 0)
+  const before = commands.filter(command => command.type === 'MOVE_PADDLE').length
+  await board.hover({ position: { x: 180, y: 160 } })
+  await waitForPaddleMove(commands, before)
+
+  const recovery = page.getByRole('button', { name: 'Reset and switch' })
+  page.once('dialog', dialog => dialog.dismiss())
+  await recovery.click()
+  assert.equal(commands.filter(command => command.type === 'TUNNEL_SWITCH').length, 1)
+
+  page.once('dialog', dialog => dialog.accept())
+  await recovery.click()
+  await Promise.race([
+    snapshot.promise,
+    sleep(5000, undefined, { ref: false }).then(() => assert.fail('No tunnel snapshot received')),
+  ])
+  assert.equal(await modeButton.getAttribute('aria-busy'), 'true')
+  assert.equal(await page.locator('canvas[aria-label="Tunnel arena"]').count(), 0)
+  const pendingMoves = commands.filter(command => command.type === 'MOVE_PADDLE').length
+  await board.hover({ position: { x: 180, y: 200 } })
+  await waitForPaddleMove(commands, pendingMoves)
+  releaseSnapshot()
+  await page.locator('canvas[aria-label="Tunnel arena"]').waitFor()
+  assert.equal(page.url(), roomUrl)
+  assert.equal(connections, 1)
+  assert.equal(await recovery.count(), 0)
+  assert.deepEqual(commands.filter(command => command.type === 'TUNNEL_SWITCH').map(command => command.data),
+    [{}, { reset: true }])
+  assert.ok(!commands.some(command => command.type === 'RESET'))
+  await page.close()
+}
+
+async function waitForPaddleMove(commands, previousCount) {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    if (commands.filter(command => command.type === 'MOVE_PADDLE').length > previousCount) return
+    await sleep(20)
+  }
+  assert.fail('2D paddle input was blocked')
 }
 
 async function pixelHash(canvas) {

@@ -324,6 +324,11 @@ class GameWebSocket {
         val type =
             cmd["type"]?.toString()?.uppercase()
                 ?: return sendError(connection, "Missing 'type'")
+        if (type == "TUNNEL_SWITCH") {
+            val data = if ("data" in cmd) cmd["data"] as? Map<*, *> else cmd
+            if (data == null) return sendError(connection, "TUNNEL_INVALID_RESET")
+            return handleTunnelSwitch(data, connection)
+        }
         val data = cmd["data"]?.let { it as? Map<*, *> } ?: cmd
         if (type.startsWith("TUNNEL_") || roomRegistry.get(roomId(connection)).tunnel.value != null) {
             handleTunnelCommand(type, data, connection)
@@ -402,16 +407,22 @@ class GameWebSocket {
         }
     }
 
+    private fun handleTunnelSwitch(
+        data: Map<*, *>,
+        connection: WebSocketConnection,
+    ) {
+        val reset = if ("reset" in data) data["reset"] as? Boolean else false
+        if (reset == null) return sendError(connection, "TUNNEL_INVALID_RESET")
+
+        roomRegistry.get(roomId(connection)).switchToTunnel(reset)?.let { sendError(connection, it.name) }
+    }
+
     private fun handleTunnelCommand(
         type: String,
         data: Map<*, *>,
         connection: WebSocketConnection,
     ) {
         val room = roomRegistry.get(roomId(connection))
-        if (type == "TUNNEL_SWITCH") {
-            room.switchToTunnel()?.let { sendError(connection, it.name) }
-            return
-        }
         val match = room.tunnel.value ?: return sendError(connection, "TUNNEL_NOT_ACTIVE")
         val playback = tunnelPlayback[connection.id()] ?: return
         if (type == "TUNNEL_LIVE") {
