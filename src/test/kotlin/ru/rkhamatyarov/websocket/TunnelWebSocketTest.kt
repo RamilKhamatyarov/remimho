@@ -8,11 +8,13 @@ import io.restassured.RestAssured
 import org.hamcrest.Matchers.equalTo
 import ru.rkhamatyarov.proto.TunnelSnapshot
 import ru.rkhamatyarov.proto.TunnelStateDelta
+import tools.jackson.module.kotlin.jacksonObjectMapper
 import java.net.URI
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+import kotlin.test.fail
 
 class TunnelEnabledProfile : QuarkusTestProfile {
     override fun getConfigOverrides(): Map<String, String> = mapOf("remimho.tunnel.enabled" to "true")
@@ -23,6 +25,45 @@ class TunnelEnabledProfile : QuarkusTestProfile {
 class TunnelWebSocketTest {
     @TestHTTPResource("/game")
     lateinit var gameUri: URI
+
+    @Test
+    fun `started room rejects plain and malformed switches then accepts one explicit reset`() {
+        val uri = URI.create(gameUri.toString().replaceFirst("http", "ws") + "?roomId=tunnel-recovery")
+        val client = GameTestClient(uri)
+        try {
+            client.awaitSnapshot { it.fullState }
+            client.send("""{"type":"MOVE_PADDLE","data":{"y":150}}""")
+            client.awaitSnapshot { it.hasPaddle2Y() && it.paddle2Y == 100.0 }
+            client.send("""{"type":"TUNNEL_SWITCH"}""")
+            assertEquals("ROOM_NOT_IDLE", awaitError(client))
+            client.send("""{"type":"TUNNEL_SWITCH","data":{"reset":false}}""")
+            assertEquals("ROOM_NOT_IDLE", awaitError(client))
+            for (value in listOf("\"true\"", "null", "1")) {
+                client.send("""{"type":"TUNNEL_SWITCH","data":{"reset":$value}}""")
+                assertEquals("TUNNEL_INVALID_RESET", awaitError(client))
+            }
+            client.awaitSnapshot { it.hasPaddle2Y() && it.paddle2Y == 100.0 }
+            client.send("""{"type":"TUNNEL_SWITCH","data":{"reset":true}}""")
+            val opening = snapshot(client.awaitTunnelFrame(), 1).motion
+            assertTrue(opening.readyToServe)
+            assertEquals(0, opening.scoreA)
+            assertEquals(0, opening.scoreB)
+        } finally {
+            client.close()
+        }
+    }
+
+    private fun awaitError(client: GameTestClient): String {
+        val mapper = jacksonObjectMapper()
+        repeat(5) {
+            val message = client.poll(1L) ?: return@repeat
+            val data = mapper.readTree(message)
+            if (data.path("type").stringValue() == "ERROR") {
+                return data.path("message").stringValue() ?: fail("Missing switch rejection message")
+            }
+        }
+        fail("Expected switch rejection")
+    }
 
     @Test
     fun `switch stays in room and reconnect starts with an authoritative snapshot`() {

@@ -170,7 +170,9 @@ function applyBinaryMessage(data: ArrayBuffer) {
 }
 
 function applyTunnelMessage(bytes: Uint8Array) {
-  tunnelState.value = applyTunnelFrame(bytes, tunnelState.value)
+  const state = applyTunnelFrame(bytes, tunnelState.value)
+  if (!state) return
+  tunnelState.value = state
   tunnelPending.value = false
   tunnelError.value = ''
 }
@@ -211,7 +213,7 @@ function routeJsonMessage(data: Record<string, unknown>) {
 
 function applyServerError(value: unknown) {
   const message = String(value ?? 'Command rejected')
-  if (tunnelPending.value || message.startsWith('TUNNEL_')) {
+  if (message === 'ROOM_NOT_IDLE' || message.startsWith('TUNNEL_')) {
     tunnelPending.value = false
     tunnelError.value = message
     return
@@ -413,7 +415,7 @@ export function useGameSocket() {
   initSocket()
 
   function send(type: string, data: Record<string, unknown> = {}) {
-    if ((tunnelState.value || tunnelPending.value) && !type.startsWith('TUNNEL_')) return false
+    if (tunnelState.value && !type.startsWith('TUNNEL_')) return false
     if (socket?.readyState === WebSocket.OPEN) {
       socket.send(JSON.stringify({ type, data }))
       if (type !== 'CURSOR_MOVE' && !type.startsWith('TUNNEL_')) captureBuffer.record('sent-input', { type, data })

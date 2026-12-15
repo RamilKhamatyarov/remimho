@@ -83,7 +83,7 @@ class GameRoom(
     private val humanSideCounts = mutableMapOf<PaddleSide, Int>()
     private val humanSideLock = Any()
     private val matchLock = Any()
-    private var idle = tunnelEnabled && initialMode == MatchMode.TWO_D
+    private var matchStarted = false
     private var closed = false
     private val mutableTunnel =
         MutableStateFlow(if (initialMode == MatchMode.TUNNEL) newTunnelMatch() else null)
@@ -112,9 +112,7 @@ class GameRoom(
             while (true) {
                 val intent = mailbox.receive() ?: break
                 synchronized(matchLock) {
-                    if (!closed && mode == MatchMode.TWO_D) {
-                        if (!idle) apply(intent)
-                    }
+                    if (!closed && mode == MatchMode.TWO_D) apply(intent)
                 }
             }
         }
@@ -128,11 +126,14 @@ class GameRoom(
 
     private fun dispatchReliable(intent: GameIntent.Reliable): Boolean =
         synchronized(matchLock) {
-            if (closed || mode == MatchMode.TUNNEL || idle && intent.action is GameAction.Tick) {
+            val waitingForInput = tunnelEnabled && !matchStarted
+            if (closed || mode == MatchMode.TUNNEL || waitingForInput && intent.action is GameAction.Tick) {
                 return@synchronized false
             }
             mailbox.trySend(intent).also { accepted ->
-                if (accepted && intent.action !is GameAction.Tick) idle = false
+                if (accepted && intent.action !is GameAction.Tick) {
+                    matchStarted = intent.action != GameAction.Reset
+                }
             }
         }
 
@@ -145,13 +146,13 @@ class GameRoom(
 
     fun emitEphemeral(event: EphemeralEvent): Boolean = mode == MatchMode.TWO_D && mutableEphemeralEvents.tryEmit(event)
 
-    internal fun switchToTunnel(): TunnelSwitchError? =
+    internal fun switchToTunnel(reset: Boolean = false): TunnelSwitchError? =
         synchronized(matchLock) {
             when {
                 !tunnelEnabled -> TunnelSwitchError.TUNNEL_DISABLED
-                closed || !idle || mode != MatchMode.TWO_D -> TunnelSwitchError.ROOM_NOT_IDLE
+                closed || mode != MatchMode.TWO_D || matchStarted && !reset -> TunnelSwitchError.ROOM_NOT_IDLE
                 else -> {
-                    idle = false
+                    matchStarted = false
                     lastWakeNs = null
                     mutableTunnel.value = newTunnelMatch(switchedFromTwoD = true)
                     null

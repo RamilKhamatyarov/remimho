@@ -6,10 +6,16 @@
         {{ connected ? '● Connected' : '○ Connecting…' }}
       </div>
       <Lobby :room-id="roomId" @join="joinRoom" />
-      <button v-if="tunnelEnabled && !inTunnel" class="btn-tunnel"
-              :disabled="!connected || isRewinding" @click="switchTunnel">
-        <Box :size="17" /> 3D Tunnel
-      </button>
+      <div v-if="tunnelEnabled && !inTunnel" class="tunnel-switch">
+        <button class="btn-tunnel" :disabled="!canSwitchTunnel" :aria-busy="tunnelPending"
+                @click="switchTunnel(false)">
+          <Box :size="17" /> 3D Tunnel
+        </button>
+        <span v-if="tunnelError" role="status">{{ tunnelErrorLabel }}</span>
+        <button v-if="tunnelError === 'ROOM_NOT_IDLE'" :disabled="!canSwitchTunnel" @click="switchTunnel(true)">
+          Reset and switch
+        </button>
+      </div>
     </header>
 
     <main>
@@ -18,7 +24,7 @@
                     @replay="send('TUNNEL_REPLAY')" @live="send('TUNNEL_LIVE')" />
       <GameCanvas v-else ref="gameCanvas" :timeshift-active="isRewinding" :eraser-mode="eraserMode" @paddle-move="movePaddleIfLive" />
     </main>
-    <span v-if="tunnelError" role="status">{{ tunnelErrorLabel }}</span>
+    <span v-if="inTunnel && tunnelError" role="status">{{ tunnelErrorLabel }}</span>
 
     <div v-if="!inTunnel" class="timeshift-bar" :class="{ rewinding: isRewinding }">
       <div class="ts-meta">
@@ -143,17 +149,22 @@ const {
   timeshift, resume, commitTimeshift, turboState, currentSide, captureContext, send,
 } = useGameSocket();
 const { roomId, joinRoom: setRoom } = useRoomStore();
-const inTunnel = computed(() => tunnelPending.value || tunnelState.value !== null);
+const inTunnel = computed(() => tunnelState.value !== null);
+const canSwitchTunnel = computed(() => connected.value && !isRewinding.value && !tunnelPending.value);
 const tunnelErrorLabel = computed(() => ({
-  ROOM_NOT_IDLE: 'The match has already started. Join a fresh room to switch.',
+  ROOM_NOT_IDLE: 'The 2D match has already started.',
   TUNNEL_DISABLED: 'Tunnel mode is disabled.',
+  TUNNEL_INVALID_RESET: 'The reset request was invalid.',
   TUNNEL_REPLAY_UNAVAILABLE: 'This match has no available replay.',
 }[tunnelError.value] ?? tunnelError.value));
 
-function switchTunnel() {
-  if (!window.confirm('Start a new 3D tunnel match in this room?')) return;
-  tunnelError.value = '';
-  if (send('TUNNEL_SWITCH')) tunnelPending.value = true;
+function switchTunnel(resetMatch: boolean) {
+  if (!canSwitchTunnel.value) return;
+  const message = resetMatch
+    ? 'Replace the current 2D match with a new 3D tunnel match for everyone in this room?'
+    : 'Start a new 3D tunnel match in this room?';
+  if (!window.confirm(message)) return;
+  if (send('TUNNEL_SWITCH', resetMatch ? { reset: true } : {})) tunnelPending.value = true;
 }
 
 function targetTunnel(target: TunnelTarget) {
@@ -348,6 +359,7 @@ header { display: flex; gap: 16px; align-items: center; }
 #app:has(.tunnel, .btn-tunnel) { width: 100%; min-width: 0; max-width: 820px; }
 header:has(.btn-tunnel), .app:has(.tunnel) header { flex-wrap: wrap; justify-content: center; }
 .btn-tunnel { display: inline-flex; gap: 6px; align-items: center; border-color: #4ecca3; }
+.tunnel-switch { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
 .app:has(.tunnel) main { width: 100%; }
 h1 { font-size: 1.5rem; letter-spacing: 2px; }
 
