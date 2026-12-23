@@ -6,7 +6,7 @@ plugins {
     kotlin("jvm") version "2.5.0"
     kotlin("plugin.allopen") version "2.5.0"
     kotlin("plugin.serialization") version "2.5.0"
-    id("io.quarkus") version "4.0.1"
+    id("io.quarkus") version "4.0.2.1"
     id("com.google.protobuf") version "0.10.1"
     id("org.jlleitschuh.gradle.ktlint") version "15.0.1"
     id("com.diffplug.spotless") version "8.12.0"
@@ -25,7 +25,7 @@ repositories {
 }
 
 dependencies {
-    implementation(enforcedPlatform("io.quarkus:quarkus-bom:4.0.1"))
+    implementation(enforcedPlatform("io.quarkus:quarkus-bom:4.0.2.1"))
 
     implementation("tools.jackson.module:jackson-module-kotlin")
 
