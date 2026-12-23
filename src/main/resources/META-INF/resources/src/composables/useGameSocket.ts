@@ -3,6 +3,7 @@ import type { Ref } from 'vue'
 import type { GameState, OneTimerEffect, PaddleSide, RemoteCursor, TurboHudState, TurboSideState } from '../types/game'
 import { GameStateDelta as protoGameStateDelta } from '../proto/game_state'
 import { applyTunnelFrame } from '../proto/tunnel_state'
+import { comboFeedback } from '../comboFeedback'
 import type { TunnelViewState } from '../proto/tunnel_state'
 import { configureGameLoop, enqueueDelta } from './useGameLoop'
 import { captureBuffer } from '../diagnostics/captureBuffer'
@@ -205,6 +206,7 @@ function routeJsonMessage(data: Record<string, unknown>) {
       return applyOneTimerFired(data)
     case 'GIVE_AND_GO_COMPLETED':
     case 'SUPER_GOAL_SCORED':
+    case 'HOCKEY_GOAL_SCORED':
       return applyComboMessage(data)
     default:
       return applyJsonStateMessage(data)
@@ -223,13 +225,8 @@ function applyServerError(value: unknown) {
 }
 
 function applyComboMessage(data: Record<string, unknown>) {
-  const { side, type } = data
-  if (side !== 'A' && side !== 'B') return
-  comboMessageRef.value = {
-    text: type === 'SUPER_GOAL_SCORED' ? 'Tic-Tac-Toe +2' : 'Give-and-Go!',
-    side,
-    startedAtMs: performance.now(),
-  }
+  const feedback = comboFeedback(data)
+  if (feedback) comboMessageRef.value = { ...feedback, startedAtMs: performance.now() }
 }
 
 function applyCursorMove(data: Record<string, unknown>) {

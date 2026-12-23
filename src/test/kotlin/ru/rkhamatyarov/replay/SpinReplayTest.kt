@@ -1,6 +1,7 @@
 package ru.rkhamatyarov.replay
 
 import org.junit.jupiter.api.Test
+import ru.rkhamatyarov.model.AiOpponentConfig
 import ru.rkhamatyarov.proto.ReplayFile
 import ru.rkhamatyarov.service.mvi.GameAction
 import ru.rkhamatyarov.service.mvi.MviGameState
@@ -30,7 +31,8 @@ class SpinReplayTest {
             )
         for (version in listOf("", "1", "2")) {
             for ((index, start) in starts.withIndex()) {
-                val states = HeadlessReplayImporter().importSampledStates(replay(version, start), 1)
+                val historicalStart = start.copy(aiConfig = AiOpponentConfig.REPLAY_INITIAL)
+                val states = HeadlessReplayImporter().importSampledStates(replay(version, historicalStart), 1)
                 val digest = MessageDigest.getInstance("SHA-256")
                 states.forEach { digest.update(ReplayConverter.stateToSnapshot(it).toByteArray()) }
                 assertEquals(

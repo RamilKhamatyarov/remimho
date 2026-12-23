@@ -66,7 +66,8 @@ class GameRoom(
 ) {
     private val log = Logger.getLogger(GameRoom::class.java)
     private var diagnosticsFailed = false
-    private val mutableReliableState = MutableStateFlow(MviGameState(combo = combo))
+    internal val initialState = MviGameState(combo = combo)
+    private val mutableReliableState = MutableStateFlow(initialState)
     private val mutableEphemeralEvents =
         MutableSharedFlow<EphemeralEvent>(
             replay = 0,
@@ -240,7 +241,7 @@ class GameRoom(
         captured.events.forEach(::emitComboFeedback)
         resetBotControllerAfter(action)
         spawnPowerUpAfterTick(action)
-        moveBotAfterTick(action)
+        actBotAfterTick(action)
     }
 
     private fun enrichAction(action: GameAction): GameAction =
@@ -295,6 +296,10 @@ class GameRoom(
                 emitEphemeral(EphemeralEvent.GiveAndGoCompleted(event.side))
             }
 
+            is MviDomainEvent.HockeyGoalScored -> {
+                emitEphemeral(EphemeralEvent.HockeyGoalScored(event.side, event.chainLength, event.points))
+            }
+
             is MviDomainEvent.SuperGoalScored -> {
                 emitEphemeral(
                     EphemeralEvent.SuperGoalScored(event.side, event.chainLength),
@@ -313,20 +318,23 @@ class GameRoom(
         applyReliable(GameIntent.Reliable(GameAction.SpawnPowerUp(powerUp)))
     }
 
-    private fun moveBotAfterTick(action: GameAction) {
+    private fun actBotAfterTick(action: GameAction) {
         if (action !is GameAction.Tick) return
         if (isHumanControlled(PaddleSide.A)) {
             botController.reset()
             return
         }
         val elapsedNs = action.elapsedNs.takeIf { it > 0L } ?: currentElapsedNs()
-        val move = botController.nextMove(reliableState.value, elapsedNs) ?: return
-        applyReliable(GameIntent.Reliable(move))
+        val state = reliableState.value
+        val botAction = botController.nextCombination(state, elapsedNs) ?: botController.nextMove(state, elapsedNs)
+        botAction?.let { applyReliable(GameIntent.Reliable(it)) }
     }
 
     private fun resetBotControllerAfter(action: GameAction) {
-        if (action is GameAction.ApplyAiConfig || action is GameAction.RestoreSnapshot || action == GameAction.Reset) {
-            botController.reset()
+        when (action) {
+            GameAction.Reset, is GameAction.RestoreSnapshot -> botController.resetMatch()
+            is GameAction.ApplyAiConfig -> botController.reset()
+            else -> Unit
         }
     }
 

@@ -37,12 +37,13 @@ class ReplayResource {
     fun export(
         @PathParam("roomId") roomId: String,
     ): Response {
-        val replayLog = roomRegistry.get(roomId).getReplayLog()
+        val room = roomRegistry.get(roomId)
+        val replayLog = room.getReplayLog()
 
         val (startingState, intents) =
             when (val first = replayLog.firstOrNull()?.action) {
                 is GameAction.RestoreSnapshot -> first.state to replayLog.drop(1)
-                else -> null to replayLog
+                else -> room.initialState to replayLog
             }
 
         val replayIntents = intents.mapNotNull { ReplayConverter.toProto(it) }
@@ -54,22 +55,10 @@ class ReplayResource {
                 .setRoomId(roomId)
                 .setStartWallTimeMs(System.currentTimeMillis())
                 .setFrameCount(replayIntents.size)
-                .setCombo(
-                    roomRegistry
-                        .get(roomId)
-                        .reliableState.value.combo
-                        .toProto(),
-                ).setOneTimerConfig(
-                    ReplayConverter.oneTimerConfigToProto(
-                        roomRegistry
-                            .get(roomId)
-                            .reliableState.value.oneTimerConfig,
-                    ),
-                ).addAllIntents(replayIntents)
-
-        if (startingState != null) {
-            builder.startingState = ReplayConverter.stateToSnapshot(startingState)
-        }
+                .setCombo(startingState.combo.toProto())
+                .setOneTimerConfig(ReplayConverter.oneTimerConfigToProto(startingState.oneTimerConfig))
+                .setStartingState(ReplayConverter.stateToSnapshot(startingState))
+                .addAllIntents(replayIntents)
 
         val bytes = builder.build().toByteArray()
         return Response

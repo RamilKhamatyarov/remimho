@@ -233,6 +233,16 @@ class GameWebSocket {
                             sendComboFeedback(connection, "GIVE_AND_GO_COMPLETED", event.side)
                         }
 
+                        is EphemeralEvent.HockeyGoalScored -> {
+                            sendComboFeedback(
+                                connection,
+                                "HOCKEY_GOAL_SCORED",
+                                event.side,
+                                event.chainLength,
+                                event.points,
+                            )
+                        }
+
                         is EphemeralEvent.SuperGoalScored -> {
                             sendComboFeedback(connection, "SUPER_GOAL_SCORED", event.side, event.chainLength)
                         }
@@ -805,8 +815,15 @@ class GameWebSocket {
         type: String,
         side: PaddleSide,
         chainLength: Int? = null,
+        points: Int? = null,
     ) {
-        val payload = mapOf("type" to type, "side" to side.name, "chainLength" to chainLength)
+        val payload =
+            buildMap {
+                put("type", type)
+                put("side", side.name)
+                put("chainLength", chainLength)
+                if (points != null) put("points", points)
+            }
         connection.sendText(mapper.writeValueAsString(payload)).subscribe().with(
             {},
             { t -> log.warn("Failed to send combo feedback to ${connection.id()}: ${t.message}") },

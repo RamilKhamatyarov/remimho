@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
 import ru.rkhamatyarov.model.AiOpponentConfig
+import ru.rkhamatyarov.service.mvi.Combo
 import ru.rkhamatyarov.service.mvi.GameAction
 import ru.rkhamatyarov.service.mvi.GameIntent
 import ru.rkhamatyarov.service.mvi.MviGameState
@@ -130,7 +131,7 @@ class PaddleContactIntegrationTest {
     private fun TestScope.testRoom(): GameRoom {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val scope = TestScope(dispatcher)
-        return GameRoom("paddle-contact-room", scope = scope, autoPowerUpsEnabled = false)
+        return GameRoom("paddle-contact-room", scope = scope, autoPowerUpsEnabled = false, combo = Combo.DISABLED)
     }
 
     private companion object {

@@ -20,6 +20,24 @@ class BotController(
     private var nextReactionNs: Long? = null
     private var lastTickNs: Long? = null
     private var targetY: Double? = null
+    private var lastCombinationNs: Long? = null
+
+    fun nextCombination(
+        state: MviGameState,
+        elapsedNs: Long,
+    ): GameAction.ApplyCombination? {
+        if (!state.aiConfig.enabled || !state.combo.enabled || state.paused || elapsedNs < 0L) return null
+        if (state.lines.any { it.ownerSide == PaddleSide.A && it.combinationId != null }) return null
+        if (lastCombinationNs?.let { elapsedNs - it < COMBINATION_INTERVAL_NS } == true) return null
+        val action = PassingPresetCatalog.powerPlay(PaddleSide.A, state, elapsedNs)
+        lastCombinationNs = elapsedNs
+        return action
+    }
+
+    fun resetMatch() {
+        reset()
+        lastCombinationNs = null
+    }
 
     fun nextMove(
         state: MviGameState,
@@ -144,6 +162,7 @@ class BotController(
 
     companion object {
         private const val NANOS_PER_MILLISECOND = 1_000_000L
+        private const val COMBINATION_INTERVAL_NS = 15_000_000_000L
         private const val NANOS_PER_SECOND = 1_000_000_000.0
         private const val TIME_SCALING_STEP_NS = 60_000_000_000L
         private const val BASE_PADDLE_SPEED = 260.0
