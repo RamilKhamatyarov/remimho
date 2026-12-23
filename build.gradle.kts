@@ -8,7 +8,7 @@ plugins {
     kotlin("plugin.serialization") version "2.5.0"
     id("io.quarkus") version "4.0.1"
     id("com.google.protobuf") version "0.10.1"
-    id("org.jlleitschuh.gradle.ktlint") version "14.2.0"
+    id("org.jlleitschuh.gradle.ktlint") version "15.0.1"
     id("com.diffplug.spotless") version "8.12.0"
 }
 
