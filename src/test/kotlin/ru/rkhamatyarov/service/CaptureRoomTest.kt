@@ -43,6 +43,11 @@ class CaptureRoomTest {
                             room.dispatch(GameIntent.Reliable(GameAction.Tick(0.016, (index + 1) * 16_000_000L))),
                         )
                         runCurrent()
+                        if (index == 0 && !humanA) {
+                            assertTrue(room.reliableState.value.paused)
+                            assertTrue(room.dispatch(GameIntent.Reliable(GameAction.TogglePause)))
+                            runCurrent()
+                        }
                     }
                     val state = room.reliableState.value
                     val log = room.getReplayLog()

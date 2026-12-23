@@ -1,6 +1,7 @@
 package ru.rkhamatyarov.mapping.proto
 
 import ru.rkhamatyarov.service.mvi.Combo
+import ru.rkhamatyarov.service.mvi.HockeyGoal
 import ru.rkhamatyarov.proto.Combo as ProtoCombo
 
 fun Combo.toProto(): ProtoCombo =
@@ -12,6 +13,16 @@ fun Combo.toProto(): ProtoCombo =
         .setGiveAndGoWindowNs(giveAndGoWindowNs)
         .setSuperGoalThreshold(superGoalThreshold)
         .setSuperGoalWindowNs(superGoalWindowNs)
+        .apply {
+            this@toProto.hockeyGoal?.let {
+                setHockeyGoal(
+                    ProtoCombo.HockeyGoal.newBuilder()
+                        .setThreshold(it.threshold)
+                        .setWindowNs(it.windowNs)
+                        .setPoints(it.points),
+                )
+            }
+        }
         .build()
 
 fun ProtoCombo.toDomain(): Combo =
@@ -22,4 +33,5 @@ fun ProtoCombo.toDomain(): Combo =
         giveAndGoWindowNs = giveAndGoWindowNs,
         superGoalThreshold = superGoalThreshold,
         superGoalWindowNs = superGoalWindowNs,
+        hockeyGoal = hockeyGoal.takeIf { hasHockeyGoal() }?.let { HockeyGoal(it.threshold, it.windowNs, it.points) },
     )

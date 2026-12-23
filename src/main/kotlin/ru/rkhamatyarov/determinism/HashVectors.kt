@@ -1,6 +1,8 @@
 package ru.rkhamatyarov.determinism
 
 import ru.rkhamatyarov.model.PowerUpType
+import ru.rkhamatyarov.service.mvi.Combo
+import ru.rkhamatyarov.service.mvi.HockeyGoal
 import ru.rkhamatyarov.service.mvi.MviActivePowerUp
 import ru.rkhamatyarov.service.mvi.MviGameState
 import ru.rkhamatyarov.service.mvi.MviLine
@@ -122,6 +124,7 @@ object HashVectors {
                     ),
                 ),
             serveSide = PaddleSide.A,
+            combo = Combo(hockeyGoal = HockeyGoal()),
         )
 
     private const val HEX_RADIX = 16

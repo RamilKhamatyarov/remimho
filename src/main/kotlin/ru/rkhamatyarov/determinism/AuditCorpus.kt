@@ -1,5 +1,6 @@
 package ru.rkhamatyarov.determinism
 
+import ru.rkhamatyarov.model.AiOpponentConfig
 import ru.rkhamatyarov.model.PowerUpType
 import ru.rkhamatyarov.model.SpeedConfig
 import ru.rkhamatyarov.proto.ReplayFile
@@ -209,11 +210,12 @@ object AuditCorpus {
             start: MviGameState,
             withOneTimer: Boolean = false,
         ): ReplayFile {
+            val historicalStart = start.copy(aiConfig = AiOpponentConfig.REPLAY_INITIAL)
             val builder =
                 ReplayFile
                     .newBuilder()
                     .setVersion(version)
-                    .setStartingState(ReplayConverter.stateToSnapshot(start))
+                    .setStartingState(ReplayConverter.stateToSnapshot(historicalStart))
                     .addAllIntents(intents)
             if (withOneTimer) builder.oneTimerConfig = ReplayConverter.oneTimerConfigToProto(OneTimerConfig())
             return builder.build()

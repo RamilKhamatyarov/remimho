@@ -24,6 +24,12 @@ sealed interface MviDomainEvent {
         val chainLength: Int,
     ) : MviDomainEvent
 
+    data class HockeyGoalScored(
+        val side: PaddleSide,
+        val chainLength: Int,
+        val points: Int,
+    ) : MviDomainEvent
+
     data class PaddleHit(
         val side: PaddleSide,
         val axis: PaddleContactAxis = PaddleContactAxis.FACE,

@@ -4,6 +4,7 @@ import jakarta.enterprise.context.ApplicationScoped
 import org.eclipse.microprofile.config.inject.ConfigProperty
 import ru.rkhamatyarov.mapping.proto.toDelta
 import ru.rkhamatyarov.mapping.proto.toDomain
+import ru.rkhamatyarov.model.AiOpponentConfig
 import ru.rkhamatyarov.proto.ReplayFile
 import ru.rkhamatyarov.service.mvi.CapturedResult
 import ru.rkhamatyarov.service.mvi.Combo
@@ -48,7 +49,7 @@ class HeadlessReplayImporter {
             if (replayFile.hasStartingState()) {
                 ReplayConverter.snapshotToState(replayFile.startingState)
             } else {
-                MviGameState(combo = Combo.DISABLED)
+                MviGameState(combo = Combo.DISABLED, aiConfig = AiOpponentConfig.REPLAY_INITIAL)
             }
         if (replayFile.hasCombo()) {
             startingState = startingState.copy(combo = replayFile.combo.toDomain())
@@ -85,7 +86,8 @@ class HeadlessReplayImporter {
             oneTimerHighlights += captured.events.filterIsInstance<MviDomainEvent.OneTimerFired>()
             comboHighlights +=
                 captured.events.filter {
-                    it is MviDomainEvent.GiveAndGoCompleted || it is MviDomainEvent.SuperGoalScored
+                    it is MviDomainEvent.GiveAndGoCompleted ||
+                        it is MviDomainEvent.SuperGoalScored || it is MviDomainEvent.HockeyGoalScored
                 }
             turboBoostStrategy.onEvents(captured.events, elapsedNs)
             frameIndex++

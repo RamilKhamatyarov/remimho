@@ -1,4 +1,5 @@
 import type { Line, PaddleSide, Point } from './types/game'
+import sharedPresets from './data/passing-combinations.json'
 
 export interface CombinationLine { points: Point[]; width: number }
 export interface PassingCombination {
@@ -42,6 +43,7 @@ export const DEFAULT_COMBINATIONS: PassingCombination[] = [
   fromRoute('switch-play', 'Switch Play', [[30, 180], [230, 180], [410, 440], [620, 440], [790, 120]]),
   fromRoute('triangle', 'Triangle', [[30, 430], [250, 430], [440, 190], [580, 400], [790, 510]]),
   fromRoute('cutback', 'Cutback', [[30, 230], [350, 230], [220, 400], [580, 480], [790, 140]]),
+  parseCombination(sharedPresets.find(preset => preset.id === 'power-play')),
 ]
 
 /** Reconstructs a bounded document instead of trusting imported IDs or object properties. */

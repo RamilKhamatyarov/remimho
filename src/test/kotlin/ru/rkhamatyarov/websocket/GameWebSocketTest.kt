@@ -10,8 +10,13 @@ import org.junit.jupiter.api.Test
 import ru.rkhamatyarov.service.RoomRegistry
 import ru.rkhamatyarov.service.mvi.GameAction
 import ru.rkhamatyarov.service.mvi.GameIntent
+import ru.rkhamatyarov.service.mvi.HockeyGoal
 import ru.rkhamatyarov.service.mvi.MviGameState
 import ru.rkhamatyarov.service.mvi.PaddleSide
+import ru.rkhamatyarov.service.mvi.TouchLedger
+import ru.rkhamatyarov.service.mvi.TouchSource
+import ru.rkhamatyarov.service.mvi.goalState
+import ru.rkhamatyarov.service.mvi.touch
 import tools.jackson.module.kotlin.jacksonObjectMapper
 import tools.jackson.module.kotlin.readValue
 import java.net.URI
@@ -103,6 +108,36 @@ class GameWebSocketTest {
             client.send(combinationCommand().replace("0.2", "-0.2"))
             awaitMessageType(client, "ERROR")
             assertEquals(0, registry.get(roomId).getReplayLog().count { it.action is GameAction.ApplyCombination })
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
+    fun `hockey goal awards points and broadcasts its own highlight`() {
+        val roomId = "hockey-${UUID.randomUUID()}"
+        val client = GameTestClient(wsUri(roomId, "A"))
+        try {
+            client.awaitSnapshot { it.fullState }
+            val room = registry.get(roomId)
+            val initial = goalState()
+            val contacts =
+                listOf(touch(TouchSource.PADDLE)) + (1..5).map { touch(TouchSource.DRAWN_LINE, id = "line:$it") }
+            val armed =
+                initial.copy(
+                    paused = true,
+                    combo = initial.combo.copy(hockeyGoal = HockeyGoal(points = 4)),
+                    touchLedger = TouchLedger(contacts),
+                )
+            assertTrue(room.dispatch(GameIntent.Reliable(GameAction.RestoreSnapshot(armed))))
+            client.awaitSnapshot { it.paused && it.puckX == armed.puck.x }
+            assertTrue(room.dispatch(GameIntent.Reliable(GameAction.TogglePause)))
+
+            val message = awaitMessageType(client, "HOCKEY_GOAL_SCORED")
+            assertEquals("A", message["side"])
+            assertEquals(5, message["chainLength"])
+            assertEquals(4, message["points"])
+            client.awaitSnapshot { it.scoreA == 4 }
         } finally {
             client.close()
         }

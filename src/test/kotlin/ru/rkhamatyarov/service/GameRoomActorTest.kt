@@ -192,7 +192,11 @@ class GameRoomActorTest {
                 ),
             )
             room.dispatch(GameIntent.Reliable(GameAction.Tick(0.016, elapsedNs = 16_000_000L)))
+            advanceUntilIdle()
+            assertTrue(room.reliableState.value.paused)
+            room.dispatch(GameIntent.Reliable(GameAction.TogglePause))
             room.dispatch(GameIntent.Reliable(GameAction.Tick(0.016, elapsedNs = 32_000_000L)))
+            room.dispatch(GameIntent.Reliable(GameAction.Tick(0.016, elapsedNs = 48_000_000L)))
             advanceUntilIdle()
 
             val botMoves =
