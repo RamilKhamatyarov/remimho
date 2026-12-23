@@ -78,9 +78,7 @@ internal object TickReducer {
         if (frame.touchLedger.defendedThisTick(side.opponent(), elapsedNs, includeShield = !legacyGhostMode)) {
             return ScoringResult(frame, state.score)
         }
-        val chainLength = ComboMechanics.superGoalChainLength(frame.touchLedger, side, elapsedNs, state.combo)
-        val points = if (chainLength > 0) 2 else 1
-        if (chainLength > 0) MviDomainEvents.record(MviDomainEvent.SuperGoalScored(side, chainLength))
+        val points = goalPoints(frame.touchLedger, side, elapsedNs, state.combo)
         val score =
             when (side) {
                 PaddleSide.A -> state.score.copy(playerA = state.score.playerA + points)
@@ -95,6 +93,26 @@ internal object TickReducer {
                 ),
             score = score,
         )
+    }
+
+    private fun goalPoints(
+        ledger: TouchLedger,
+        side: PaddleSide,
+        elapsedNs: Long,
+        combo: Combo,
+    ): Int {
+        val hockeyGoal = combo.hockeyGoal
+        if (hockeyGoal != null) {
+            val lines = ComboMechanics.hockeyGoalChainLength(ledger, side, elapsedNs, combo)
+            if (lines > 0) {
+                MviDomainEvents.record(MviDomainEvent.HockeyGoalScored(side, lines, hockeyGoal.points))
+                return hockeyGoal.points
+            }
+        }
+        val chainLength = ComboMechanics.superGoalChainLength(ledger, side, elapsedNs, combo)
+        if (chainLength == 0) return 1
+        MviDomainEvents.record(MviDomainEvent.SuperGoalScored(side, chainLength))
+        return 2
     }
 
     private fun resolvePowerUps(

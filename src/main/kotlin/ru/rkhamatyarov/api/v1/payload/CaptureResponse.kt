@@ -117,7 +117,11 @@ data class CaptureCombo(
     val giveAndGoWindowNs: Long,
     val superGoalThreshold: Int,
     val superGoalWindowNs: Long,
+    val hockeyGoal: CaptureHockeyGoal?,
 )
+
+@RegisterForReflection
+data class CaptureHockeyGoal(val threshold: Int, val windowNs: Long, val points: Int)
 
 @RegisterForReflection
 data class CaptureOneTimer(

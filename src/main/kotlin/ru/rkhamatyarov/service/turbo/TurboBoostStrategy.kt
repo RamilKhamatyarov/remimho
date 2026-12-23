@@ -48,6 +48,7 @@ class TurboBoostStrategy(
                 is MviDomainEvent.OneTimerFired,
                 is MviDomainEvent.GiveAndGoCompleted,
                 is MviDomainEvent.SuperGoalScored,
+                is MviDomainEvent.HockeyGoalScored,
                 -> {
                 }
             }

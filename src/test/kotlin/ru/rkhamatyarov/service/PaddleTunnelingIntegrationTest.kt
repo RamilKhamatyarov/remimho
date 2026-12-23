@@ -11,6 +11,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Test
+import ru.rkhamatyarov.service.mvi.Combo
 import ru.rkhamatyarov.service.mvi.GameAction
 import ru.rkhamatyarov.service.mvi.GameIntent
 import ru.rkhamatyarov.service.mvi.MviGameState
@@ -39,7 +40,7 @@ class PaddleTunnelingIntegrationTest {
                         try {
                             room.registerHumanSide(PaddleSide.B)
                             if (humanA) room.registerHumanSide(PaddleSide.A)
-                            val state = PaddleInterception.edgeApproach(side, fromAbove)
+                            val state = PaddleInterception.edgeApproach(side, fromAbove).copy(combo = Combo.DISABLED)
                             room.send(GameAction.RestoreSnapshot(state))
                             room.send(GameAction.Tick(0.016, 16_000_000L))
                             runCurrent()
@@ -90,7 +91,8 @@ class PaddleTunnelingIntegrationTest {
             try {
                 room.registerHumanSide(PaddleSide.B)
                 if (humanA) room.registerHumanSide(PaddleSide.A)
-                room.send(GameAction.RestoreSnapshot(MviGameState(puck = MviPuck(vx = vx, vy = vy))))
+                val initial = MviGameState(puck = MviPuck(vx = vx, vy = vy), combo = Combo.DISABLED)
+                room.send(GameAction.RestoreSnapshot(initial))
                 runCurrent()
                 repeat(200) { index ->
                     val targetY = room.reliableState.value.puck.y

@@ -170,5 +170,10 @@ object MviGameStateEncoder : StateEncoder<MviGameState> {
         sink.long("combo.giveAndGoWindowNs", combo.giveAndGoWindowNs)
         sink.int("combo.superGoalThreshold", combo.superGoalThreshold)
         sink.long("combo.superGoalWindowNs", combo.superGoalWindowNs)
+        combo.hockeyGoal?.let {
+            sink.int("combo.hockeyGoal.threshold", it.threshold)
+            sink.long("combo.hockeyGoal.windowNs", it.windowNs)
+            sink.int("combo.hockeyGoal.points", it.points)
+        }
     }
 }

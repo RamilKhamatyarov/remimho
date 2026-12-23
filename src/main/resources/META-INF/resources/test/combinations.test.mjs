@@ -8,12 +8,16 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 });
 const exports = {};
-new Function('exports', compiled.outputText)(exports);
+const shared = JSON.parse(readFileSync(new URL('../src/data/passing-combinations.json', import.meta.url), 'utf8'));
+new Function('exports', 'require', compiled.outputText)(exports, () => ({ default: shared }));
 const { DEFAULT_COMBINATIONS, parseCombination, captureCombination, readSavedCombinations, saveCombinations } = exports;
 
-test('five distinct short-line presets have bounded valid geometry', () => {
-  assert.equal(DEFAULT_COMBINATIONS.length, 5);
-  assert.equal(new Set(DEFAULT_COMBINATIONS.map(item => item.id)).size, 5);
+test('six distinct short-line presets include the five-line shared Power Play', () => {
+  assert.equal(DEFAULT_COMBINATIONS.length, 6);
+  assert.equal(new Set(DEFAULT_COMBINATIONS.map(item => item.id)).size, 6);
+  const powerPlay = DEFAULT_COMBINATIONS.find(item => item.id === 'power-play');
+  assert.equal(powerPlay.lines.length, 5);
+  assert.deepEqual(powerPlay, shared.find(item => item.id === 'power-play'));
   for (const layout of DEFAULT_COMBINATIONS) {
     assert.deepEqual(parseCombination(layout), layout);
     assert.ok(layout.lines.length >= 3);

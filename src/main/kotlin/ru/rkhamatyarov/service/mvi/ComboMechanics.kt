@@ -26,19 +26,40 @@ internal object ComboMechanics {
         config: Combo,
     ): Int {
         if (!config.enabled) return 0
-        val recent =
-            ledger.entries
-                .asReversed()
-                .takeWhile {
-                    it.isFresh(elapsedNs, config.superGoalWindowNs) && (it.isOwnedBy(side) || it.isNeutral())
-                }.asReversed()
-                .filterNot { it.isNeutral() }
-        val chain = collapseDuplicates(recent)
+        val chain = ownedSuffix(ledger, side, elapsedNs, config.superGoalWindowNs)
         if (chain.size < config.superGoalThreshold) return 0
         if (chain.none { it.source == TouchSource.PADDLE }) return 0
         if (chain.none { it.source == TouchSource.DRAWN_LINE }) return 0
         return chain.size
     }
+
+    fun hockeyGoalChainLength(
+        ledger: TouchLedger,
+        side: PaddleSide,
+        elapsedNs: Long,
+        config: Combo,
+    ): Int {
+        val settings = config.hockeyGoal ?: return 0
+        if (!config.enabled) return 0
+        val chain = ownedSuffix(ledger, side, elapsedNs, settings.windowNs)
+        if (chain.none { it.source == TouchSource.PADDLE }) return 0
+        val lineCount = chain.filter { it.source == TouchSource.DRAWN_LINE }.distinctBy { it.identifier }.size
+        return if (lineCount >= settings.threshold) lineCount else 0
+    }
+
+    private fun ownedSuffix(
+        ledger: TouchLedger,
+        side: PaddleSide,
+        elapsedNs: Long,
+        windowNs: Long,
+    ): List<PuckTouch> =
+        collapseDuplicates(
+            ledger.entries
+                .asReversed()
+                .takeWhile { it.isFresh(elapsedNs, windowNs) && (it.isOwnedBy(side) || it.isNeutral()) }
+                .asReversed()
+                .filterNot { it.isNeutral() },
+        )
 
     private fun collapseDuplicates(contacts: List<PuckTouch>): List<PuckTouch> =
         contacts.fold(emptyList()) { result, contact ->

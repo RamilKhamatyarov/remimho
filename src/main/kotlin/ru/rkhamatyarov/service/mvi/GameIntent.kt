@@ -20,6 +20,12 @@ sealed interface EphemeralEvent {
         val chainLength: Int,
     ) : EphemeralEvent
 
+    data class HockeyGoalScored(
+        val side: PaddleSide,
+        val chainLength: Int,
+        val points: Int,
+    ) : EphemeralEvent
+
     data class LineDraft(
         val lineId: String,
         val x: Double,

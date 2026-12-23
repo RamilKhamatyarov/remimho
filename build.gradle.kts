@@ -124,6 +124,17 @@ tasks.test {
     systemProperty("java.util.logging.manager", "org.jboss.logmanager.LogManager")
 }
 val mainSourceSet = the<SourceSetContainer>().named("main")
+val testSourceSet = the<SourceSetContainer>().named("test")
+
+tasks.register<JavaExec>("writeHockeyGoalBrowserFixtures") {
+    group = "verification"
+    description = "Writes opening replays for the Hockey Goal browser play-test"
+    dependsOn("testClasses")
+    classpath = testSourceSet.get().runtimeClasspath
+    mainClass.set("ru.rkhamatyarov.util.HockeyGoalBrowserFixtures")
+    args(layout.buildDirectory.dir("hockey-goal").get().asFile.absolutePath)
+    systemProperty("java.util.logging.manager", "org.jboss.logmanager.LogManager")
+}
 
 tasks.register<GenerateDemoGifTask>("generateDemoGif") {
     group = "documentation"
@@ -260,6 +271,7 @@ tasks.named("check") {
 tasks.register<Sync>("copyFrontend") {
     dependsOn("buildFrontend", "processResources")
     from(frontendDistDir)
+    from(frontendDir.file("src/data/passing-combinations.json")) { into("data") }
     into(layout.buildDirectory.dir("resources/main/META-INF/resources"))
 }
 

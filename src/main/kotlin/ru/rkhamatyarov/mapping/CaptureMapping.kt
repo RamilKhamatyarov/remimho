@@ -2,6 +2,7 @@ package ru.rkhamatyarov.mapping
 
 import ru.rkhamatyarov.api.v1.payload.CaptureAi
 import ru.rkhamatyarov.api.v1.payload.CaptureCombo
+import ru.rkhamatyarov.api.v1.payload.CaptureHockeyGoal
 import ru.rkhamatyarov.api.v1.payload.CaptureMotion
 import ru.rkhamatyarov.api.v1.payload.CaptureOneTimer
 import ru.rkhamatyarov.api.v1.payload.CapturePuck
@@ -71,6 +72,10 @@ fun FullGameSnapshot.captureSettings(): CaptureSettings =
                 giveAndGoWindowNs = combo.giveAndGoWindowNs,
                 superGoalThreshold = combo.superGoalThreshold,
                 superGoalWindowNs = combo.superGoalWindowNs,
+                hockeyGoal =
+                    combo.hockeyGoal.takeIf { combo.hasHockeyGoal() }?.let {
+                        CaptureHockeyGoal(it.threshold, it.windowNs, it.points)
+                    },
             ),
         oneTimer =
             CaptureOneTimer(

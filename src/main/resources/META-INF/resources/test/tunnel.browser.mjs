@@ -107,6 +107,7 @@ async function verifySwitchRecovery() {
   await page.locator('.status.connected').waitFor()
   const board = page.locator('canvas')
   await board.hover({ position: { x: 200, y: 20 } })
+  await page.getByRole('button', { name: 'Resume', exact: true }).click()
   await page.locator('footer').getByText(/^(?:[1-9]\d* – \d+|\d+ – [1-9]\d*)$/).waitFor()
   const roomUrl = page.url()
   page.once('dialog', dialog => dialog.accept())
