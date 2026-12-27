@@ -7,13 +7,14 @@ import { comboFeedback } from '../comboFeedback'
 import type { TunnelViewState } from '../proto/tunnel_state'
 import { configureGameLoop, enqueueDelta } from './useGameLoop'
 import { captureBuffer } from '../diagnostics/captureBuffer'
+import { createTunnelSwitch } from '../tunnel/switch'
 
 export const captureClientConfig = { clientInterpolation: false }
 export const captureEnabledRef = ref(false)
 export const tunnelEnabled = ref(false)
 export const tunnelState = shallowRef<TunnelViewState | null>(null)
-export const tunnelPending = ref(false)
-export const tunnelError = ref('')
+export const tunnelSwitch = createTunnelSwitch(send)
+export const tunnelOperationError = ref('')
 let captureToken: string | null = null
 
 export const gameStateRef: Ref<GameState | null> = ref<GameState | null>(null)
@@ -174,8 +175,8 @@ function applyTunnelMessage(bytes: Uint8Array) {
   const state = applyTunnelFrame(bytes, tunnelState.value)
   if (!state) return
   tunnelState.value = state
-  tunnelPending.value = false
-  tunnelError.value = ''
+  tunnelSwitch.settle()
+  tunnelOperationError.value = ''
 }
 
 function applyJsonMessage(message: string) {
@@ -214,10 +215,10 @@ function routeJsonMessage(data: Record<string, unknown>) {
 }
 
 function applyServerError(value: unknown) {
+  if (tunnelSwitch.onError(value, tunnelState.value !== null)) return
   const message = String(value ?? 'Command rejected')
-  if (message === 'ROOM_NOT_IDLE' || message.startsWith('TUNNEL_')) {
-    tunnelPending.value = false
-    tunnelError.value = message
+  if (tunnelState.value && message.startsWith('TUNNEL_')) {
+    tunnelOperationError.value = message
     return
   }
   combinationResultRef.value = { ok: false, message }
@@ -335,7 +336,7 @@ function onSocketClose() {
   captureToken = null
   captureBuffer.record('connection', { connected: false })
   connectedRef.value = false
-  tunnelPending.value = false
+  tunnelSwitch.disconnect()
   remoteCursorsRef.value = []
   comboMessageRef.value = null
   reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS)
@@ -378,8 +379,8 @@ export function setSocketRoom(roomId: string) {
   connectedRef.value = false
   gameStateRef.value = null
   tunnelState.value = null
-  tunnelPending.value = false
-  tunnelError.value = ''
+  tunnelSwitch.settle()
+  tunnelOperationError.value = ''
   initSocket()
 }
 
@@ -408,18 +409,16 @@ function throttle<T extends (...args: Parameters<T>) => void>(fn: T, delayMs: nu
   }) as T
 }
 
+function send(type: string, data: Record<string, unknown> = {}) {
+  if (tunnelState.value && !type.startsWith('TUNNEL_')) return false
+  if (socket?.readyState !== WebSocket.OPEN) return false
+  socket.send(JSON.stringify({ type, data }))
+  if (type !== 'CURSOR_MOVE' && !type.startsWith('TUNNEL_')) captureBuffer.record('sent-input', { type, data })
+  return true
+}
+
 export function useGameSocket() {
   initSocket()
-
-  function send(type: string, data: Record<string, unknown> = {}) {
-    if (tunnelState.value && !type.startsWith('TUNNEL_')) return false
-    if (socket?.readyState === WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type, data }))
-      if (type !== 'CURSOR_MOVE' && !type.startsWith('TUNNEL_')) captureBuffer.record('sent-input', { type, data })
-      return true
-    }
-    return false
-  }
 
   const movePaddle = (y: number) => send('MOVE_PADDLE', { y })
   const activateTurbo = () => send('ACTIVATE_TURBO')
