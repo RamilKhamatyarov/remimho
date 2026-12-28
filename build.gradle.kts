@@ -53,7 +53,7 @@ dependencies {
     testImplementation("io.quarkus:quarkus-junit-mockito")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.12.0")
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
-    testImplementation("io.kotest:kotest-property-jvm:6.2.7")
+    testImplementation("io.kotest:kotest-property-jvm:6.3.0")
 }
 
 java {
