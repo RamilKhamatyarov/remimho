@@ -15,7 +15,10 @@ const resetSwitch = ['TUNNEL_SWITCH', { reset: true }]
 
 test('only a confirmed, available switch sends one atomic reset request', () => {
   const sent = []
-  const state = createTunnelSwitch((...command) => (sent.push(command), true))
+  const state = createTunnelSwitch((...command) => {
+    sent.push(command)
+    return true
+  })
   state.confirm()
   state.open(false)
   state.confirm()
@@ -35,7 +38,10 @@ test('only a confirmed, available switch sends one atomic reset request', () => 
 
 test('every pending error settles, a retry confirms again, and a snapshot wins', () => {
   const sent = []
-  const state = createTunnelSwitch((...command) => (sent.push(command), true))
+  const state = createTunnelSwitch((...command) => {
+    sent.push(command)
+    return true
+  })
   assert.equal(state.onError('Unrelated error', false), false)
   for (const [reason, label] of [
     ['ROOM_NOT_IDLE', 'The 2D match has already started.'],
@@ -71,7 +77,10 @@ test('a disabled feature cannot be retried and an unaccepted send never starts p
 test('connection loss and silence settle pending without resending', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let sends = 0
-  const state = createTunnelSwitch(() => (++sends, true), 80)
+  const state = createTunnelSwitch(() => {
+    sends++
+    return true
+  }, 80)
   state.open(true)
   state.confirm()
   t.mock.timers.tick(79)

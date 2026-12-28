@@ -1,9 +1,13 @@
 <template>
   <section class="tunnel">
-    <div class="tunnel-stage">
-      <canvas ref="canvas" width="800" height="600" aria-label="Tunnel arena" @pointermove="move" />
-      <div v-if="!connected || !state" class="tunnel-wait" role="status">Waiting for tunnel</div>
-    </div>
+    <ArenaFrame :view-epoch="viewEpoch">
+      <template #default="{ logicalPoint }">
+        <canvas ref="canvas" width="800" height="600" aria-label="Tunnel arena" @pointermove="move($event, logicalPoint)" />
+      </template>
+      <template #overlay>
+        <div v-if="!connected || !state" class="tunnel-wait" role="status">Waiting for tunnel</div>
+      </template>
+    </ArenaFrame>
     <div v-if="state" class="tunnel-controls">
       <strong><span class="side-a">{{ state.motion.scoreA }}</span> : <span class="side-b">{{ state.motion.scoreB }}</span></strong>
       <span>{{ state.replay ? 'Replay' : 'Side ' + side }}</span>
@@ -25,8 +29,10 @@ import type { TunnelViewState } from '../proto/tunnel_state'
 import { drawTunnel } from '../tunnel/draw'
 import type { TunnelTarget } from '../tunnel/draw'
 import { projection, world } from '../tunnel/projection'
+import type { ArenaPoint } from '../arenaZoom'
+import ArenaFrame from './ArenaFrame.vue'
 
-const props = defineProps<{ state: TunnelViewState | null; connected: boolean; side: 'A' | 'B' }>()
+const props = defineProps<{ state: TunnelViewState | null; connected: boolean; side: 'A' | 'B'; viewEpoch: number }>()
 const emit = defineEmits<{
   target: [position: TunnelTarget]
   serve: []
@@ -45,18 +51,14 @@ watchEffect(() => {
   if (ctx && props.state) drawTunnel(ctx, props.state, props.side, target.value)
 })
 
-function move(event: PointerEvent) {
+function move(event: PointerEvent, logicalPoint: ArenaPoint) {
   const surface = canvas.value, state = props.state
   if (!surface || !props.connected || !state || state.replay) return
-  if (event.timeStamp - lastTargetAt < 12) return
+  const point = logicalPoint(event, surface, surface.width, surface.height)
+  if (!point || event.timeStamp - lastTargetAt < 12) return
   lastTargetAt = event.timeStamp
-  const bounds = surface.getBoundingClientRect()
-  if (!bounds.width || !bounds.height) return
   const view = projection(surface.width, surface.height, world(state.geometry.width), world(state.geometry.height))
-  const next = view.target(
-    (event.clientX - bounds.left) * surface.width / bounds.width,
-    (event.clientY - bounds.top) * surface.height / bounds.height,
-  )
+  const next = view.target(point.x, point.y)
   emit('target', next)
   target.value = next
 }
@@ -64,9 +66,8 @@ function move(event: PointerEvent) {
 
 <style scoped>
 .tunnel { width: min(100%, 800px); }
-.tunnel-stage { position: relative; background: #14181d; }
-.tunnel-stage canvas { width: 100%; aspect-ratio: 4 / 3; cursor: crosshair; }
-.tunnel-wait { position: absolute; inset: 0; display: grid; place-items: center; }
+.tunnel canvas { cursor: crosshair; }
+.tunnel-wait { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
 .tunnel-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 0; }
 .tunnel-controls button { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px; }
 .side-a { color: #4ecca3; }

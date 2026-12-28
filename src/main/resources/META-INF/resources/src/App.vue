@@ -21,10 +21,11 @@
     </header>
 
     <main>
-      <TunnelCanvas v-if="inTunnel" :state="tunnelState" :connected="connected" :side="currentSide"
-                    @target="targetTunnel" @serve="send('TUNNEL_SERVE')" @reset="send('TUNNEL_RESET')"
+      <TunnelCanvas v-if="inTunnel" :state="tunnelState" :connected="connected" :side="currentSide" :view-epoch="viewEpoch"
+                    @target="targetTunnel" @serve="send('TUNNEL_SERVE')" @reset="resetTunnelMatch"
                     @replay="send('TUNNEL_REPLAY')" @live="send('TUNNEL_LIVE')" />
-      <GameCanvas v-else ref="gameCanvas" :timeshift-active="isRewinding" :eraser-mode="eraserMode" @paddle-move="movePaddleIfLive" />
+      <GameCanvas v-else ref="gameCanvas" :timeshift-active="isRewinding" :eraser-mode="eraserMode" :view-epoch="viewEpoch"
+                  @paddle-move="movePaddleIfLive" />
     </main>
     <span v-if="inTunnel && tunnelOperationError" role="status">{{ tunnelErrorLabel(tunnelOperationError) }}</span>
 
@@ -70,8 +71,8 @@
       </button>
       <span v-if="captureStatus" role="status">{{ captureStatus }}</span>
       <button @click="togglePause">{{ gameState?.paused ? 'Resume' : 'Pause' }}</button>
-      <button @click="reset">Reset</button>
-      <button class="btn-clear"    @click="clearLines">Clear Lines</button>
+      <button @click="resetMatch">Reset</button>
+      <button class="btn-clear" @click="clearMatchLines">Clear Lines</button>
       <button class="btn-eraser" :class="{ active: eraserMode }" @click="toggleEraserMode">
         {{ eraserMode ? '✏️ Eraser ON' : '✏️ Eraser' }}
       </button>
@@ -125,6 +126,7 @@ import {
 } from './composables/useGameSocket';
 import { captureDossier } from './diagnostics/captureDossier';
 import { useRoomStore } from './stores/roomStore';
+import { arenaSpace } from './stores/arenaView';
 import type { TunnelTarget } from './tunnel/draw';
 import { tunnelErrorLabel } from './tunnel/switch';
 
@@ -164,7 +166,9 @@ const {
   timeshift, resume, commitTimeshift, turboState, currentSide, captureContext, send,
 } = useGameSocket();
 const { roomId, joinRoom: setRoom } = useRoomStore();
+const viewEpoch = ref(0);
 const inTunnel = computed(() => tunnelState.value !== null);
+watch([roomId, inTunnel], arenaSpace.cancel);
 const { confirming: tunnelConfirming, pending: tunnelPending, error: tunnelError } = tunnelSwitch;
 const canSwitchTunnel = computed(() => connected.value && !isRewinding.value && !tunnelPending.value
   && tunnelError.value !== 'TUNNEL_DISABLED');
@@ -192,6 +196,21 @@ function joinRoom(nextRoomId: string): void {
   setRoom(nextRoomId);
   setSocketRoom(nextRoomId);
   goLive();
+}
+
+watch(roomId, () => { viewEpoch.value++; });
+
+function resetMatch() {
+  if (reset()) viewEpoch.value++;
+}
+
+function clearMatchLines() {
+  clearLines();
+  viewEpoch.value++;
+}
+
+function resetTunnelMatch() {
+  if (send('TUNNEL_RESET')) viewEpoch.value++;
 }
 
 const sliderOffset = ref(0);
@@ -277,15 +296,23 @@ function movePaddleIfLive(y: number) {
   if (!isRewinding.value) movePaddle(y);
 }
 
+function canUseGameHotkey(e: KeyboardEvent) {
+  if (combinationsOpen.value || workshopOpen.value || tunnelConfirming.value) return false;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return false;
+  const target = e.target instanceof Element ? e.target : null;
+  return !target?.closest('button, input, textarea, select, a[href], summary, [contenteditable], [role="button"], .arena-toolbar');
+}
+
 function handleHotkey(e: KeyboardEvent) {
+  if (!canUseGameHotkey(e)) return;
+  if (e.code === 'Space' || e.key === ' ') {
+    e.preventDefault();
+    arenaSpace.press(e.repeat);
+    return;
+  }
   if (inTunnel.value) return;
-  if (combinationsOpen.value || workshopOpen.value || tunnelConfirming.value) return;
-  const target = e.target as HTMLElement | null;
-  const tag = target?.tagName?.toLowerCase();
-  if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return;
 
   switch (e.key) {
-    case ' ':
     case 'p':
     case 'P':
       e.preventDefault();
@@ -301,7 +328,7 @@ function handleHotkey(e: KeyboardEvent) {
     case 'r':
     case 'R':
       e.preventDefault();
-      reset();
+      resetMatch();
       goLive();
       break;
     case 'ArrowLeft':
@@ -335,12 +362,21 @@ function handleHotkey(e: KeyboardEvent) {
   }
 }
 
+function releaseSpace(e: KeyboardEvent) {
+  if (e.code !== 'Space' && e.key !== ' ') return;
+  if (arenaSpace.release() && !inTunnel.value && canUseGameHotkey(e)) togglePause();
+}
+
 onMounted(() => {
   window.addEventListener('keydown', handleHotkey);
+  window.addEventListener('keyup', releaseSpace);
+  window.addEventListener('blur', arenaSpace.cancel);
 });
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleHotkey);
+  window.removeEventListener('keyup', releaseSpace);
+  window.removeEventListener('blur', arenaSpace.cancel);
   if (isRewinding.value) resume();
 });
 
@@ -372,7 +408,7 @@ body {
 }
 
 header { display: flex; gap: 16px; align-items: center; }
-#app:has(.tunnel, .btn-tunnel) { width: 100%; min-width: 0; max-width: 820px; }
+#app { width: 100%; min-width: 0; max-width: 820px; }
 header:has(.btn-tunnel), .app:has(.tunnel) header { flex-wrap: wrap; justify-content: center; }
 .btn-tunnel { display: inline-flex; gap: 6px; align-items: center; border-color: #4ecca3; }
 .tunnel-switch { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
@@ -393,7 +429,7 @@ header:has(.btn-tunnel), .app:has(.tunnel) header { flex-wrap: wrap; justify-con
 .tunnel-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .tunnel-confirm-actions button { min-height: 44px; }
 .tunnel-confirm-actions button:focus-visible { outline: 2px solid #64d9b0; outline-offset: 3px; }
-.app:has(.tunnel) main { width: 100%; }
+.app > main { width: min(100%, 800px); }
 h1 { font-size: 1.5rem; letter-spacing: 2px; }
 
 .status { font-size: 0.85rem; color: #e94560; }
