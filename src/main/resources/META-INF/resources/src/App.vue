@@ -7,24 +7,27 @@
       </div>
       <Lobby :room-id="roomId" @join="joinRoom" />
       <div v-if="tunnelEnabled && !inTunnel" class="tunnel-switch">
-        <button class="btn-tunnel" :disabled="!canSwitchTunnel" :aria-busy="tunnelPending"
-                @click="switchTunnel(false)">
+        <button ref="tunnelButton" class="btn-tunnel" :aria-disabled="!canSwitchTunnel" :aria-busy="tunnelPending"
+                @click="tunnelSwitch.open(canSwitchTunnel)">
           <Box :size="17" /> 3D Tunnel
         </button>
-        <span v-if="tunnelError" role="status">{{ tunnelErrorLabel }}</span>
-        <button v-if="tunnelError === 'ROOM_NOT_IDLE'" :disabled="!canSwitchTunnel" @click="switchTunnel(true)">
-          Reset and switch
+        <span v-if="tunnelPending" role="status">Switching to 3D Tunnel...</span>
+        <span v-else-if="tunnelError" role="status">{{ tunnelErrorLabel(tunnelError) }}</span>
+        <button v-if="tunnelError && tunnelError !== 'TUNNEL_DISABLED'" :disabled="!canSwitchTunnel"
+                @click="tunnelSwitch.open(canSwitchTunnel)">
+          {{ tunnelError === 'ROOM_NOT_IDLE' ? 'Reset and switch' : 'Retry' }}
         </button>
       </div>
     </header>
 
     <main>
-      <TunnelCanvas v-if="inTunnel" :state="tunnelState" :connected="connected" :side="currentSide"
-                    @target="targetTunnel" @serve="send('TUNNEL_SERVE')" @reset="send('TUNNEL_RESET')"
+      <TunnelCanvas v-if="inTunnel" :state="tunnelState" :connected="connected" :side="currentSide" :view-epoch="viewEpoch"
+                    @target="targetTunnel" @serve="send('TUNNEL_SERVE')" @reset="resetTunnelMatch"
                     @replay="send('TUNNEL_REPLAY')" @live="send('TUNNEL_LIVE')" />
-      <GameCanvas v-else ref="gameCanvas" :timeshift-active="isRewinding" :eraser-mode="eraserMode" @paddle-move="movePaddleIfLive" />
+      <GameCanvas v-else ref="gameCanvas" :timeshift-active="isRewinding" :eraser-mode="eraserMode" :view-epoch="viewEpoch"
+                  @paddle-move="movePaddleIfLive" />
     </main>
-    <span v-if="inTunnel && tunnelError" role="status">{{ tunnelErrorLabel }}</span>
+    <span v-if="inTunnel && tunnelOperationError" role="status">{{ tunnelErrorLabel(tunnelOperationError) }}</span>
 
     <div v-if="!inTunnel" class="timeshift-bar" :class="{ rewinding: isRewinding }">
       <div class="ts-meta">
@@ -68,8 +71,8 @@
       </button>
       <span v-if="captureStatus" role="status">{{ captureStatus }}</span>
       <button @click="togglePause">{{ gameState?.paused ? 'Resume' : 'Pause' }}</button>
-      <button @click="reset">Reset</button>
-      <button class="btn-clear"    @click="clearLines">Clear Lines</button>
+      <button @click="resetMatch">Reset</button>
+      <button class="btn-clear" @click="clearMatchLines">Clear Lines</button>
       <button class="btn-eraser" :class="{ active: eraserMode }" @click="toggleEraserMode">
         {{ eraserMode ? '✏️ Eraser ON' : '✏️ Eraser' }}
       </button>
@@ -95,11 +98,23 @@
       @close="workshopOpen = false"
     />
     <CombinationsModal v-if="!inTunnel && combinationsOpen" @close="combinationsOpen = false" />
+    <dialog v-if="tunnelConfirming" ref="tunnelDialog" class="tunnel-confirm"
+            aria-labelledby="tunnel-confirm-title" aria-describedby="tunnel-confirm-message"
+            @cancel.prevent="tunnelSwitch.cancel()" @click.self="tunnelSwitch.cancel()" @keydown.tab.prevent="tabTunnelDialog">
+      <div class="tunnel-confirm-content">
+        <h2 id="tunnel-confirm-title">Switch to 3D Tunnel?</h2>
+        <p id="tunnel-confirm-message">Confirming replaces the current 2D match with a new 3D Tunnel match for everyone in this room.</p>
+        <div class="tunnel-confirm-actions">
+          <button ref="cancelTunnelButton" type="button" autofocus @click="tunnelSwitch.cancel()">Cancel</button>
+          <button ref="confirmTunnelButton" type="button" @click="tunnelSwitch.confirm()">Confirm</button>
+        </div>
+      </div>
+    </dialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import GameCanvas from './components/GameCanvas.vue';
 import TunnelCanvas from './components/TunnelCanvas.vue';
 import Lobby from './components/Lobby.vue';
@@ -107,11 +122,13 @@ import WorkshopModal from './components/WorkshopModal.vue';
 import CombinationsModal from './components/CombinationsModal.vue';
 import { Box, Bug, Route } from '@lucide/vue';
 import {
-  captureClientConfig, captureEnabledRef, setSocketRoom, tunnelEnabled, tunnelError, tunnelPending, tunnelState, useGameSocket,
+  captureClientConfig, captureEnabledRef, setSocketRoom, tunnelEnabled, tunnelOperationError, tunnelState, tunnelSwitch, useGameSocket,
 } from './composables/useGameSocket';
 import { captureDossier } from './diagnostics/captureDossier';
 import { useRoomStore } from './stores/roomStore';
+import { arenaSpace } from './stores/arenaView';
 import type { TunnelTarget } from './tunnel/draw';
+import { tunnelErrorLabel } from './tunnel/switch';
 
 const MAX_HISTORY_S = 15;
 const gameCanvas = ref<InstanceType<typeof GameCanvas> | null>(null);
@@ -149,22 +166,25 @@ const {
   timeshift, resume, commitTimeshift, turboState, currentSide, captureContext, send,
 } = useGameSocket();
 const { roomId, joinRoom: setRoom } = useRoomStore();
+const viewEpoch = ref(0);
 const inTunnel = computed(() => tunnelState.value !== null);
-const canSwitchTunnel = computed(() => connected.value && !isRewinding.value && !tunnelPending.value);
-const tunnelErrorLabel = computed(() => ({
-  ROOM_NOT_IDLE: 'The 2D match has already started.',
-  TUNNEL_DISABLED: 'Tunnel mode is disabled.',
-  TUNNEL_INVALID_RESET: 'The reset request was invalid.',
-  TUNNEL_REPLAY_UNAVAILABLE: 'This match has no available replay.',
-}[tunnelError.value] ?? tunnelError.value));
+watch([roomId, inTunnel], arenaSpace.cancel);
+const { confirming: tunnelConfirming, pending: tunnelPending, error: tunnelError } = tunnelSwitch;
+const canSwitchTunnel = computed(() => connected.value && !isRewinding.value && !tunnelPending.value
+  && tunnelError.value !== 'TUNNEL_DISABLED');
+const tunnelButton = ref<HTMLButtonElement | null>(null);
+const tunnelDialog = ref<HTMLDialogElement | null>(null);
+const cancelTunnelButton = ref<HTMLButtonElement | null>(null);
+const confirmTunnelButton = ref<HTMLButtonElement | null>(null);
 
-function switchTunnel(resetMatch: boolean) {
-  if (!canSwitchTunnel.value) return;
-  const message = resetMatch
-    ? 'Replace the current 2D match with a new 3D tunnel match for everyone in this room?'
-    : 'Start a new 3D tunnel match in this room?';
-  if (!window.confirm(message)) return;
-  if (send('TUNNEL_SWITCH', resetMatch ? { reset: true } : {})) tunnelPending.value = true;
+watch(tunnelConfirming, open => {
+  if (open) tunnelDialog.value?.showModal();
+  else tunnelButton.value?.focus();
+}, { flush: 'post' });
+
+function tabTunnelDialog() {
+  const next = document.activeElement === cancelTunnelButton.value ? confirmTunnelButton : cancelTunnelButton;
+  next.value?.focus();
 }
 
 function targetTunnel(target: TunnelTarget) {
@@ -176,6 +196,21 @@ function joinRoom(nextRoomId: string): void {
   setRoom(nextRoomId);
   setSocketRoom(nextRoomId);
   goLive();
+}
+
+watch(roomId, () => { viewEpoch.value++; });
+
+function resetMatch() {
+  if (reset()) viewEpoch.value++;
+}
+
+function clearMatchLines() {
+  clearLines();
+  viewEpoch.value++;
+}
+
+function resetTunnelMatch() {
+  if (send('TUNNEL_RESET')) viewEpoch.value++;
 }
 
 const sliderOffset = ref(0);
@@ -261,15 +296,23 @@ function movePaddleIfLive(y: number) {
   if (!isRewinding.value) movePaddle(y);
 }
 
+function canUseGameHotkey(e: KeyboardEvent) {
+  if (combinationsOpen.value || workshopOpen.value || tunnelConfirming.value) return false;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return false;
+  const target = e.target instanceof Element ? e.target : null;
+  return !target?.closest('button, input, textarea, select, a[href], summary, [contenteditable], [role="button"], .arena-toolbar');
+}
+
 function handleHotkey(e: KeyboardEvent) {
+  if (!canUseGameHotkey(e)) return;
+  if (e.code === 'Space' || e.key === ' ') {
+    e.preventDefault();
+    arenaSpace.press(e.repeat);
+    return;
+  }
   if (inTunnel.value) return;
-  if (combinationsOpen.value || workshopOpen.value) return;
-  const target = e.target as HTMLElement | null;
-  const tag = target?.tagName?.toLowerCase();
-  if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return;
 
   switch (e.key) {
-    case ' ':
     case 'p':
     case 'P':
       e.preventDefault();
@@ -285,7 +328,7 @@ function handleHotkey(e: KeyboardEvent) {
     case 'r':
     case 'R':
       e.preventDefault();
-      reset();
+      resetMatch();
       goLive();
       break;
     case 'ArrowLeft':
@@ -319,12 +362,21 @@ function handleHotkey(e: KeyboardEvent) {
   }
 }
 
+function releaseSpace(e: KeyboardEvent) {
+  if (e.code !== 'Space' && e.key !== ' ') return;
+  if (arenaSpace.release() && !inTunnel.value && canUseGameHotkey(e)) togglePause();
+}
+
 onMounted(() => {
   window.addEventListener('keydown', handleHotkey);
+  window.addEventListener('keyup', releaseSpace);
+  window.addEventListener('blur', arenaSpace.cancel);
 });
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleHotkey);
+  window.removeEventListener('keyup', releaseSpace);
+  window.removeEventListener('blur', arenaSpace.cancel);
   if (isRewinding.value) resume();
 });
 
@@ -356,11 +408,28 @@ body {
 }
 
 header { display: flex; gap: 16px; align-items: center; }
-#app:has(.tunnel, .btn-tunnel) { width: 100%; min-width: 0; max-width: 820px; }
+#app { width: 100%; min-width: 0; max-width: 820px; }
 header:has(.btn-tunnel), .app:has(.tunnel) header { flex-wrap: wrap; justify-content: center; }
 .btn-tunnel { display: inline-flex; gap: 6px; align-items: center; border-color: #4ecca3; }
 .tunnel-switch { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
-.app:has(.tunnel) main { width: 100%; }
+.btn-tunnel[aria-disabled='true'] { opacity: 0.55; cursor: not-allowed; }
+.tunnel-confirm {
+  margin: auto;
+  width: min(440px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  color: #fff;
+  background: #202329;
+  border: 1px solid #4a505b;
+  border-radius: 8px;
+}
+.tunnel-confirm::backdrop { background: #000a; }
+.tunnel-confirm-content { display: grid; gap: 14px; padding: 18px; }
+.tunnel-confirm h2 { font-size: 1.125rem; }
+.tunnel-confirm p { line-height: 1.5; }
+.tunnel-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.tunnel-confirm-actions button { min-height: 44px; }
+.tunnel-confirm-actions button:focus-visible { outline: 2px solid #64d9b0; outline-offset: 3px; }
+.app > main { width: min(100%, 800px); }
 h1 { font-size: 1.5rem; letter-spacing: 2px; }
 
 .status { font-size: 0.85rem; color: #e94560; }

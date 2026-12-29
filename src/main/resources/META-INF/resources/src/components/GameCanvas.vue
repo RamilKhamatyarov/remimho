@@ -1,13 +1,15 @@
 <template>
-  <canvas
-    ref="canvasRef"
-    :style="{ cursor: cursorStyle }"
-    @mousemove="onMouseMove"
-    @mousedown="onMouseDown"
-    @mouseup="finishDrawing"
-    @mouseleave="onMouseLeave"
-    @contextmenu.prevent="onContextMenu"
-  />
+  <ArenaFrame :view-epoch="viewEpoch" v-slot="{ logicalPoint, blocksGame }">
+    <canvas
+      ref="canvasRef"
+      :style="{ cursor: cursorStyle }"
+      @mousemove="onMouseMove($event, logicalPoint)"
+      @mousedown="onMouseDown($event, logicalPoint)"
+      @mouseup="!blocksGame() && finishDrawing()"
+      @mouseleave="onMouseLeave(blocksGame())"
+      @contextmenu.prevent="onContextMenu($event, logicalPoint)"
+    />
+  </ArenaFrame>
 </template>
 
 <script setup lang="ts">
@@ -17,9 +19,11 @@ import { gameStateRef, oneTimerEffectRef, remoteCursorsRef, turboStateRef, useGa
 import { puckTrail } from '../rendering/puckTrail'
 import { captureBuffer } from '../diagnostics/captureBuffer'
 import type { GameState, Line, Point } from '../types/game'
+import type { ArenaPoint } from '../arenaZoom'
+import ArenaFrame from './ArenaFrame.vue'
 
 const emit = defineEmits<{ paddleMove: [y: number] }>()
-const props = defineProps<{ timeshiftActive?: boolean; eraserMode?: boolean }>()
+const props = defineProps<{ timeshiftActive?: boolean; eraserMode?: boolean; viewEpoch: number }>()
 const { eraseLine, send, sendCursorMove } = useGameSocket()
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
@@ -401,35 +405,15 @@ function drawPauseOverlay(ctx: CanvasRenderingContext2D, state: GameState, canva
   ctx.fillText('PAUSED', canvas.width / 2, canvas.height / 2)
 }
 
-function getCanvasCoordinateSpace(): { scale: Point; rect: DOMRect } | null {
+function eventToGamePoint(event: MouseEvent, logicalPoint: ArenaPoint): Point | null {
   const canvas = canvasRef.value
   const state = gameStateRef.value
   if (!canvas || !state) return null
-
-  const rect = canvas.getBoundingClientRect()
-  if (rect.width === 0 || rect.height === 0) return null
-
-  return {
-    scale: {
-      x: state.canvasWidth / rect.width,
-      y: state.canvasHeight / rect.height,
-    },
-    rect,
-  }
+  return logicalPoint(event, canvas, state.canvasWidth, state.canvasHeight)
 }
 
-function eventToGamePoint(event: MouseEvent): Point | null {
-  const coordinateSpace = getCanvasCoordinateSpace()
-  if (!coordinateSpace) return null
-
-  return {
-    x: (event.clientX - coordinateSpace.rect.left) * coordinateSpace.scale.x,
-    y: (event.clientY - coordinateSpace.rect.top) * coordinateSpace.scale.y,
-  }
-}
-
-function onMouseMove(event: MouseEvent) {
-  const point = eventToGamePoint(event)
+function onMouseMove(event: MouseEvent, logicalPoint: ArenaPoint) {
+  const point = eventToGamePoint(event, logicalPoint)
   if (!point) return
 
   localCursor.value = point
@@ -441,15 +425,15 @@ function onMouseMove(event: MouseEvent) {
   if (isDrawing.value) sendLinePoint('UPDATE_LINE', point)
 }
 
-function onMouseLeave() {
+function onMouseLeave(blocked: boolean) {
   localCursor.value = null
-  finishDrawing()
+  if (!blocked) finishDrawing()
 }
 
-function onMouseDown(event: MouseEvent) {
+function onMouseDown(event: MouseEvent, logicalPoint: ArenaPoint) {
   if (event.button !== 0) return
 
-  const point = eventToGamePoint(event)
+  const point = eventToGamePoint(event, logicalPoint)
   if (!point) return
 
   if (props.eraserMode) {
@@ -467,8 +451,8 @@ function finishDrawing() {
   send('FINISH_LINE')
 }
 
-function onContextMenu(event: MouseEvent) {
-  const point = eventToGamePoint(event)
+function onContextMenu(event: MouseEvent, logicalPoint: ArenaPoint) {
+  const point = eventToGamePoint(event, logicalPoint)
   if (!point) return
 
   finishDrawing()

@@ -26,7 +26,7 @@
 ## 4. Shared five-line preset
 
 - [x] 4.1 Add the sixth preset (`power-play`, five lines) to `passing-combinations.json`; verify the browser imports it into `DEFAULT_COMBINATIONS` and the combinations test now expects six presets with unique ids and a five-line shared layout
-- [ ] 4.2 Add a server-side preset catalog that reads the same JSON resource and resolves it into owned, mirrored `MviLine`s with a stable `combinationId`; verify side A gets unmirrored lines owned by A, side B gets mirrored lines owned by B, and native-image resource inclusion keeps the JSON readable
+- [x] 4.2 Add a server-side preset catalog that reads the same JSON resource and resolves it into owned, mirrored `MviLine`s with a stable `combinationId`; verify side A gets unmirrored lines owned by A, side B gets mirrored lines owned by B, and native-image resource inclusion keeps the JSON readable
 - [x] 4.3 Verify a chain over all five shared-preset lines plus the owner's paddle within the window scores a Hockey Goal with default settings, in JVM tests for both sides
 
 ## 5. Bot combination schedule
